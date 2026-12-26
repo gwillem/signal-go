@@ -53,6 +53,7 @@ func TestSealedSenderEncryptDecrypt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GeneratePrivateKey trustRoot: %v", err)
 	}
+	defer trustRootPriv.Destroy()
 	trustRootPub, err := trustRootPriv.PublicKey()
 	if err != nil {
 		t.Fatalf("PublicKey trustRoot: %v", err)
@@ -63,6 +64,7 @@ func TestSealedSenderEncryptDecrypt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GeneratePrivateKey server: %v", err)
 	}
+	defer serverPriv.Destroy()
 	serverPub, err := serverPriv.PublicKey()
 	if err != nil {
 		t.Fatalf("PublicKey server: %v", err)
@@ -243,10 +245,12 @@ func TestSealedSenderWrongIdentityKey(t *testing.T) {
 
 	// Create certs.
 	trustRootPriv, _ := GeneratePrivateKey()
+	defer trustRootPriv.Destroy()
 	trustRootPub, _ := trustRootPriv.PublicKey()
 	defer trustRootPub.Destroy()
 
 	serverPriv, _ := GeneratePrivateKey()
+	defer serverPriv.Destroy()
 	serverPub, _ := serverPriv.PublicKey()
 	defer serverPub.Destroy()
 

@@ -24,10 +24,12 @@ func newParty(t *testing.T, regID uint32) *party {
 	if err != nil {
 		t.Fatalf("GeneratePrivateKey: %v", err)
 	}
+	t.Cleanup(identityKey.Destroy)
 	identityPub, err := identityKey.PublicKey()
 	if err != nil {
 		t.Fatalf("PublicKey: %v", err)
 	}
+	t.Cleanup(identityPub.Destroy)
 	return &party{
 		identityKey:       identityKey,
 		identityPub:       identityPub,
@@ -50,10 +52,12 @@ func (p *party) buildPreKeyBundle(t *testing.T) *PreKeyBundle {
 	if err != nil {
 		t.Fatalf("GeneratePrivateKey (prekey): %v", err)
 	}
+	defer preKeyPriv.Destroy()
 	preKeyPub, err := preKeyPriv.PublicKey()
 	if err != nil {
 		t.Fatalf("PublicKey (prekey): %v", err)
 	}
+	defer preKeyPub.Destroy()
 	preKeyRec, err := NewPreKeyRecord(1, preKeyPub, preKeyPriv)
 	if err != nil {
 		t.Fatalf("NewPreKeyRecord: %v", err)
@@ -72,10 +76,12 @@ func (p *party) buildPreKeyBundle(t *testing.T) *PreKeyBundle {
 	if err != nil {
 		t.Fatalf("GeneratePrivateKey (signed): %v", err)
 	}
+	defer signedPreKeyPriv.Destroy()
 	signedPreKeyPub, err := signedPreKeyPriv.PublicKey()
 	if err != nil {
 		t.Fatalf("PublicKey (signed): %v", err)
 	}
+	defer signedPreKeyPub.Destroy()
 	signedPubBytes, err := signedPreKeyPub.Serialize()
 	if err != nil {
 		t.Fatalf("Serialize signed pub: %v", err)
@@ -102,10 +108,12 @@ func (p *party) buildPreKeyBundle(t *testing.T) *PreKeyBundle {
 	if err != nil {
 		t.Fatalf("GenerateKyberKeyPair: %v", err)
 	}
+	defer kyberKP.Destroy()
 	kyberPub, err := kyberKP.PublicKey()
 	if err != nil {
 		t.Fatalf("KyberPublicKey: %v", err)
 	}
+	defer kyberPub.Destroy()
 	kyberPubBytes, err := kyberPub.Serialize()
 	if err != nil {
 		t.Fatalf("Serialize kyber pub: %v", err)

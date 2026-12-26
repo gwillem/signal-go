@@ -61,7 +61,7 @@ func NewLookupRequest() (*LookupRequest, error) {
 	if err := wrapError(C.signal_lookup_request_new(&out)); err != nil {
 		return nil, err
 	}
-	return &LookupRequest{ptr: out.raw}, nil
+	return trackOwned(&LookupRequest{ptr: out.raw}), nil
 }
 
 // AddE164 adds an E.164 phone number to the lookup request.
@@ -86,6 +86,7 @@ func (r *LookupRequest) SetToken(token []byte) error {
 func (r *LookupRequest) Destroy() {
 	if r.ptr != nil {
 		C.signal_lookup_request_destroy(C.SignalMutPointerLookupRequest{raw: r.ptr})
+		releaseOwned(r)
 		r.ptr = nil
 	}
 }

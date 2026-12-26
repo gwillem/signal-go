@@ -16,7 +16,7 @@ func DeserializeSessionRecord(data []byte) (*SessionRecord, error) {
 	if err := wrapError(C.signal_session_record_deserialize(&out, borrowedBuffer(data))); err != nil {
 		return nil, err
 	}
-	return &SessionRecord{ptr: out.raw}, nil
+	return trackOwned(&SessionRecord{ptr: out.raw}), nil
 }
 
 // Serialize returns the serialized form of this session record.
@@ -50,6 +50,7 @@ func (r *SessionRecord) RemoteRegistrationID() (uint32, error) {
 func (r *SessionRecord) Destroy() {
 	if r.ptr != nil {
 		C.signal_session_record_destroy(C.SignalMutPointerSessionRecord{raw: r.ptr})
+		releaseOwned(r)
 		r.ptr = nil
 	}
 }

@@ -20,7 +20,7 @@ func NewAddress(name string, deviceID uint32) (*Address, error) {
 	if err := wrapError(C.signal_address_new(&out, (*C.int8_t)(unsafe.Pointer(cName)), C.uint32_t(deviceID))); err != nil {
 		return nil, err
 	}
-	return &Address{ptr: out.raw}, nil
+	return trackOwned(&Address{ptr: out.raw}), nil
 }
 
 // Name returns the address name (e.g. phone number or UUID).
@@ -49,6 +49,7 @@ func (a *Address) DeviceID() (uint32, error) {
 func (a *Address) Destroy() {
 	if a.ptr != nil {
 		C.signal_address_destroy(C.SignalMutPointerProtocolAddress{raw: a.ptr})
+		releaseOwned(a)
 		a.ptr = nil
 	}
 }

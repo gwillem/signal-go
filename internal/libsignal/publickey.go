@@ -17,7 +17,7 @@ func (k *PrivateKey) PublicKey() (*PublicKey, error) {
 	if err := wrapError(C.signal_privatekey_get_public_key(&out, cPtr)); err != nil {
 		return nil, err
 	}
-	return &PublicKey{ptr: out.raw}, nil
+	return trackOwned(&PublicKey{ptr: out.raw}), nil
 }
 
 // Serialize returns the 33-byte serialized form of the public key.
@@ -37,7 +37,7 @@ func DeserializePublicKey(data []byte) (*PublicKey, error) {
 	if err := wrapError(C.signal_publickey_deserialize(&out, borrowed)); err != nil {
 		return nil, err
 	}
-	return &PublicKey{ptr: out.raw}, nil
+	return trackOwned(&PublicKey{ptr: out.raw}), nil
 }
 
 // Equals checks if two public keys are equal.
@@ -78,6 +78,7 @@ func (k *PublicKey) Verify(message, signature []byte) (bool, error) {
 func (k *PublicKey) Destroy() {
 	if k.ptr != nil {
 		C.signal_publickey_destroy(C.SignalMutPointerPublicKey{raw: k.ptr})
+		releaseOwned(k)
 		k.ptr = nil
 	}
 }

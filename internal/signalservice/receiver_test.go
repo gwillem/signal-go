@@ -79,6 +79,7 @@ func setupAliceAndBob(t *testing.T) (bobStore *store.Store, senderACI string, en
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(aliceIdentityPriv.Destroy)
 
 	// Bob (receiver) — set up with SQLite store.
 	dbPath := filepath.Join(t.TempDir(), "bob.db")

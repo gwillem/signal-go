@@ -26,7 +26,7 @@ func NewDecryptionErrorMessage(originalBytes []byte, originalType uint8, timesta
 	)); err != nil {
 		return nil, err
 	}
-	return &DecryptionErrorMessage{ptr: out.raw}, nil
+	return trackOwned(&DecryptionErrorMessage{ptr: out.raw}), nil
 }
 
 // DeserializeDecryptionErrorMessage reconstructs from serialized form.
@@ -35,7 +35,7 @@ func DeserializeDecryptionErrorMessage(data []byte) (*DecryptionErrorMessage, er
 	if err := wrapError(C.signal_decryption_error_message_deserialize(&out, borrowedBuffer(data))); err != nil {
 		return nil, err
 	}
-	return &DecryptionErrorMessage{ptr: out.raw}, nil
+	return trackOwned(&DecryptionErrorMessage{ptr: out.raw}), nil
 }
 
 // ExtractDecryptionErrorFromContent extracts a DecryptionErrorMessage from
@@ -45,7 +45,7 @@ func ExtractDecryptionErrorFromContent(data []byte) (*DecryptionErrorMessage, er
 	if err := wrapError(C.signal_decryption_error_message_extract_from_serialized_content(&out, borrowedBuffer(data))); err != nil {
 		return nil, err
 	}
-	return &DecryptionErrorMessage{ptr: out.raw}, nil
+	return trackOwned(&DecryptionErrorMessage{ptr: out.raw}), nil
 }
 
 // Serialize returns the serialized form of the DecryptionErrorMessage.
@@ -89,13 +89,14 @@ func (d *DecryptionErrorMessage) RatchetKey() (*PublicKey, error) {
 	if out.raw == nil {
 		return nil, nil
 	}
-	return &PublicKey{ptr: out.raw}, nil
+	return trackOwned(&PublicKey{ptr: out.raw}), nil
 }
 
 // Destroy frees the underlying C resource.
 func (d *DecryptionErrorMessage) Destroy() {
 	if d.ptr != nil {
 		C.signal_decryption_error_message_destroy(C.SignalMutPointerDecryptionErrorMessage{raw: d.ptr})
+		releaseOwned(d)
 		d.ptr = nil
 	}
 }

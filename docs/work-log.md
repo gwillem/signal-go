@@ -233,3 +233,8 @@
 
 - Added scripts/interop.py with exact two-account store matching and an explicit send flag. It starts a local daemon, checks Unix and TCP streams, sends over HTTP and receives over SSE. Then it compares the event against both Java primaries. No account identifiers or credentials are in the harness.
 - Live comparison passed. Envelope field sets, message values, styled ranges, timestamp, sender identity and Java sent transcript agreed on this sample.
+
+## 2026-12-26 · Native wrapper ownership
+
+- The documented ffitrack tag had no implementation. Added weak-reference tracking, explicit callback transfers and end-of-suite leak reports. Added it to the native workflow.
+- The first run exposed missing cleanup in the protocol, sealed sender and receiver fixtures. Added cleanup for party keys, pre-keys and certificate signing keys. The uncached suite with ffitrack and all vet checks now passes. Temporary raw C allocations remain outside this check.

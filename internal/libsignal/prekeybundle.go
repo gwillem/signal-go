@@ -61,13 +61,14 @@ func NewPreKeyBundle(
 	)); err != nil {
 		return nil, err
 	}
-	return &PreKeyBundle{ptr: out.raw}, nil
+	return trackOwned(&PreKeyBundle{ptr: out.raw}), nil
 }
 
 // Destroy frees the underlying C resource.
 func (b *PreKeyBundle) Destroy() {
 	if b.ptr != nil {
 		C.signal_pre_key_bundle_destroy(C.SignalMutPointerPreKeyBundle{raw: b.ptr})
+		releaseOwned(b)
 		b.ptr = nil
 	}
 }

@@ -115,6 +115,7 @@ func goLoadSession(ctx unsafe.Pointer, recordp *C.SignalMutPointerSessionRecord,
 	}
 	if rec != nil {
 		recordp.raw = rec.ptr
+		releaseOwned(rec)
 	}
 	return 0
 }
@@ -162,7 +163,9 @@ func goGetIdentityKeyPair(ctx unsafe.Pointer, keyp *C.SignalPairOfMutPointerPriv
 	}
 	// Both allocations transfer to Rust.
 	keyp.first.raw = key.ptr
+	releaseOwned(key)
 	keyp.second.raw = pub.ptr
+	releaseOwned(pub)
 	return 0
 }
 
@@ -219,6 +222,7 @@ func goGetIdentityKey(ctx unsafe.Pointer, keyp *C.SignalMutPointerPublicKey, add
 	}
 	if key != nil {
 		keyp.raw = key.ptr
+		releaseOwned(key)
 	}
 	return 0
 }
@@ -251,6 +255,7 @@ func goLoadPreKey(ctx unsafe.Pointer, recordp *C.SignalMutPointerPreKeyRecord, i
 	}
 	if rec != nil {
 		recordp.raw = rec.ptr
+		releaseOwned(rec)
 	}
 	return 0
 }
@@ -292,6 +297,7 @@ func goLoadSignedPreKey(ctx unsafe.Pointer, recordp *C.SignalMutPointerSignedPre
 	}
 	if rec != nil {
 		recordp.raw = rec.ptr
+		releaseOwned(rec)
 	}
 	return 0
 }
@@ -324,6 +330,7 @@ func goLoadKyberPreKey(ctx unsafe.Pointer, recordp *C.SignalMutPointerKyberPreKe
 	}
 	if rec != nil {
 		recordp.raw = rec.ptr
+		releaseOwned(rec)
 	}
 	return 0
 }
@@ -386,6 +393,7 @@ func goLoadSenderKey(ctx unsafe.Pointer, recordp *C.SignalMutPointerSenderKeyRec
 	}
 	if rec != nil {
 		recordp.raw = rec.ptr
+		releaseOwned(rec)
 	}
 	return 0
 }

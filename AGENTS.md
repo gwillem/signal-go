@@ -128,7 +128,7 @@ Every libsignal FFI type (types with a `ptr *C.Signal...` field) holds a Rust-al
 
 ### FFI leak detection
 
-The `ffitrack` build tag enables runtime leak detection. When enabled, every FFI allocation is tracked, and `runtime.SetFinalizer` logs a warning if an object is garbage-collected without `Destroy()` being called. See `internal/libsignal/ffitrack.go`.
+Run `make test TEST_FLAGS='-tags ffitrack -count=1'` to check ownership. Tagged builds track owned Go wrappers until destruction or a transfer to Rust. TestMain reports remaining allocations with their call sites and fails the package. See `internal/libsignal/ffitrack.go`.
 
 ## Logging convention
 

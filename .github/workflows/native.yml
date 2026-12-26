@@ -56,7 +56,7 @@ jobs:
       - name: Build native libsignal and test the Go bindings
         run: |
           make deps
-          make test TEST_FLAGS='-count=1 -vet=all'
+          make test TEST_FLAGS='-count=1 -vet=all -tags ffitrack'
           make signal-cli
           ./signal-cli --version
       - name: Package native executable and FFI archive

@@ -27,7 +27,7 @@ func NewServerPublicParams(data []byte) (*ServerPublicParams, error) {
 	if err := wrapError(C.signal_server_public_params_deserialize(&ptr, borrowedBuffer(data))); err != nil {
 		return nil, fmt.Errorf("deserialize server public params: %w", err)
 	}
-	return &ServerPublicParams{ptr: ptr}, nil
+	return trackOwned(&ServerPublicParams{ptr: ptr}), nil
 }
 
 // NewServerPublicParamsFromBase64 deserializes server public params from base64.
@@ -48,6 +48,7 @@ func GetSignalServerPublicParams() (*ServerPublicParams, error) {
 func (p *ServerPublicParams) Close() {
 	if p.ptr.raw != nil {
 		C.signal_server_public_params_destroy(p.ptr)
+		releaseOwned(p)
 		p.ptr.raw = nil
 	}
 }

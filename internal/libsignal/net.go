@@ -26,13 +26,14 @@ func NewTokioAsyncContext() (*TokioAsyncContext, error) {
 	if err := wrapError(C.signal_tokio_async_context_new(&out)); err != nil {
 		return nil, err
 	}
-	return &TokioAsyncContext{ptr: out.raw}, nil
+	return trackOwned(&TokioAsyncContext{ptr: out.raw}), nil
 }
 
 // Destroy frees the underlying tokio runtime.
 func (t *TokioAsyncContext) Destroy() {
 	if t.ptr != nil {
 		C.signal_tokio_async_context_destroy(C.SignalMutPointerTokioAsyncContext{raw: t.ptr})
+		releaseOwned(t)
 		t.ptr = nil
 	}
 }
@@ -67,13 +68,14 @@ func NewConnectionManager(env uint8, userAgent string) (*ConnectionManager, erro
 		C.signal_bridged_string_map_destroy(configMap)
 		return nil, err
 	}
-	return &ConnectionManager{ptr: out.raw}, nil
+	return trackOwned(&ConnectionManager{ptr: out.raw}), nil
 }
 
 // Destroy frees the underlying connection manager.
 func (cm *ConnectionManager) Destroy() {
 	if cm.ptr != nil {
 		C.signal_connection_manager_destroy(C.SignalMutPointerConnectionManager{raw: cm.ptr})
+		releaseOwned(cm)
 		cm.ptr = nil
 	}
 }

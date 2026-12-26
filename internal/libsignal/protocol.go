@@ -48,7 +48,7 @@ func Encrypt(
 	if err := wrapError(C.signal_encrypt_message(&out, borrowedBuffer(plaintext), cAddr, C.SignalConstPointerProtocolAddress{raw: local.ptr}, cSession, cIdentity, nowMs)); err != nil {
 		return nil, err
 	}
-	return &CiphertextMessage{ptr: out.raw}, nil
+	return trackOwned(&CiphertextMessage{ptr: out.raw}), nil
 }
 
 // DecryptPreKeyMessage decrypts a pre-key signal message (first message in a session).
