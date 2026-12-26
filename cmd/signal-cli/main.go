@@ -513,13 +513,8 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 	case "sendContacts":
 		return empty(), c.SendContacts(ctx)
 	case "updateAccount":
-		if p.has("device-name") {
-			if err := c.UpdateDevice(ctx, c.DeviceID(), p.get("device-name")); err != nil {
-				return result{}, err
-			}
-			if len(p) == 1 {
-				return empty(), nil
-			}
+		if p.has("username") && p.yes("delete-username") {
+			return result{}, errors.New("choose only one username operation")
 		}
 		var s client.AccountSettings
 		var sharing *bool
@@ -532,15 +527,33 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 				*field = &v
 			}
 		}
+		if p.has("device-name") {
+			if err := c.UpdateDevice(ctx, c.DeviceID(), p.get("device-name")); err != nil {
+				return result{}, err
+			}
+		}
 		if sharing != nil {
 			if err := c.SetProfile(ctx, "", sharing); err != nil {
 				return result{}, err
 			}
 		}
-		if s.DiscoverableByPhoneNumber == nil && s.UnrestrictedUnidentifiedAccess == nil {
-			return empty(), c.UpdateAttributes(ctx)
+		if s.DiscoverableByPhoneNumber != nil || s.UnrestrictedUnidentifiedAccess != nil {
+			if err := c.UpdateAccountSettings(ctx, &s); err != nil {
+				return result{}, err
+			}
+		} else if len(p) == 0 || sharing != nil {
+			if err := c.UpdateAttributes(ctx); err != nil {
+				return result{}, err
+			}
 		}
-		return empty(), c.UpdateAccountSettings(ctx, &s)
+		if p.has("username") || p.yes("delete-username") {
+			name, link, err := c.ChangeUsername(ctx, p.optional("username"))
+			if err != nil || name == "" {
+				return empty(), err
+			}
+			return result{object{"username": name, "usernameLink": link}, fmt.Sprintf("Your new username: %s (%s)\n", name, link)}, nil
+		}
+		return empty(), nil
 	default:
 		return send(ctx, c, cmd, p)
 	}

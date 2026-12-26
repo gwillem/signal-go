@@ -58,3 +58,10 @@ SignalFfiError* bridge_start_chat(SignalConstPointerAuthenticatedChatConnection 
 void bridge_sticker_complete(SignalFfiError *err, const SignalGetStickerUploadFormsResponseFfiResult *result, const void *ctx) {
     goStickerComplete(err, (SignalGetStickerUploadFormsResponseFfiResult *)result, (void*)ctx);
 }
+
+void bridge_username_reserved(SignalFfiError *err, const SignalType_FixedArray32_uint8_t *hash, const void *ctx) {
+    goUsernameResult(err, (void*)hash, 32, (void*)ctx);
+}
+void bridge_username_confirmed(SignalFfiError *err, const SignalUuid *id, const void *ctx) {
+    goUsernameResult(err, (void*)id, 16, (void*)ctx);
+}

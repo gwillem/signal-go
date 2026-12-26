@@ -181,3 +181,8 @@
 
 - Compared Android RecipientTable and DataMessageProcessor with Java contact commands. Persist partial name and nickname edits, notes, hidden state and timer versions. Added filtering, local forgetting, contact avatar sync and receive switches for avatars and sticker downloads.
 - Native suite passed. Tests cover clearing a note, preserving multi-word given names, hiding and forgetting records, discarding stale timers and removing trust. Internal contact metadata is limited to locally available state.
+
+## 2026-12-26 · Usernames and payment profiles
+
+- Checked Android AccountApi, ProfileCipher, MobileCoinPublicAddressProfileUtil and native libsignal APIs. Added nickname and exact username reservations, links, deletion and signed MobileCoin profile updates. Username hashes and link ciphertext go to the server. Link entropy remains local.
+- Native suite passed including real libsignal username candidate generation and link round trips, field length, signature and overlong address rejection. No live account changes.

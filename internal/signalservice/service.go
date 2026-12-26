@@ -397,6 +397,7 @@ func decodeBase64(s string) ([]byte, error) {
 
 // ProfileOptions configures which profile fields to update.
 type ProfileOptions struct {
+	MobileCoinAddress  []byte
 	About, AboutEmoji  *string
 	Avatar             []byte
 	RemoveAvatar       bool
@@ -506,6 +507,18 @@ func (s *Service) SetProfile(ctx context.Context, aci string, profileKey []byte,
 		return fmt.Errorf("get profile key commitment: %w", err)
 	}
 
+	payment := current.PaymentAddress
+	if opts.MobileCoinAddress != nil {
+		key, err := s.store.GetIdentityKeyPair()
+		if err != nil {
+			return err
+		}
+		defer key.Destroy()
+		payment, err = encryptPaymentAddress(cipher, key, opts.MobileCoinAddress)
+		if err != nil {
+			return err
+		}
+	}
 	profileWrite := &profileWrite{
 		Version:            version,
 		Name:               encryptedName,
@@ -514,7 +527,7 @@ func (s *Service) SetProfile(ctx context.Context, aci string, profileKey []byte,
 		PhoneNumberSharing: encryptedPhoneSharing,
 		Avatar:             opts.Avatar != nil || (!opts.RemoveAvatar && current.Avatar != ""),
 		SameAvatar:         opts.Avatar == nil && !opts.RemoveAvatar,
-		PaymentAddress:     current.PaymentAddress,
+		PaymentAddress:     payment,
 		Commitment:         commitment,
 		BadgeIDs:           badges,
 	}

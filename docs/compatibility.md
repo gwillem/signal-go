@@ -17,12 +17,12 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | register, verify | Separate sessions, SMS or voice and CAPTCHA. Supports verification with an SVR2 registration-lock PIN. Untested against live registration. |
 | unregister, deleteLocalAccountData | Registration guard and explicit override. Server deletion and unregistration have no live destructive tests. |
 | listDevices, updateDevice, removeDevice, addDevice | Primary-side v1 device links.  Linked device names, IDs, last seen, rename and primary-only removal. Creation time may be zero for encrypted values. |
-| updateAccount, updateConfiguration | Device name and selected privacy and messaging preferences. Username management missing. |
+| updateAccount, updateConfiguration | Device name and selected privacy and messaging preferences. Username reservation, confirmation, share links and deletion. Remote username changes untested. |
 | listIdentities, trust | Version 2 safety numbers, serialized public keys, QR comparison and local verification status. No verification sync. |
 | getUserStatus, submitRateLimitChallenge | Phone discovery, username and username link lookup, CAPTCHA submission. |
 | listContacts, updateContact, removeContact, block, unblock | Names, nicknames, notes, hiding, local removal, forgetting, synchronized blocking and versioned timers. Profile details and internal flags are partial. |
 | sendContacts, sendSyncRequest | Binary contact records with inline avatars and timers. Requests contacts, block lists, settings and keys. Group discovery uses storage. |
-| updateProfile, getAvatar | Names, about text, emoji, avatar upload and removal. Retrieve profile, contact and group avatars. Payment address editing missing. |
+| updateProfile, getAvatar | Names, about text, emoji, avatar upload and removal. Retrieve profile, contact and group avatars. Signed MobileCoin profile addresses tested offline. |
 | listGroups | Local records. Detailed queries refresh membership, admins, description and expiry. Includes pending and banned members, permissions, labels and active invite links. |
 | send | Direct, group, note to self, attachments, view once, editing, quoting, mentions, formatting link previews, private reply quotes, sticker and story contexts, voice notes, dimensions and BlurHash. End-session archives local sessions. Image detection covers PNG, JPEG and GIF. |
 | sendTyping, sendReceipt, sendReaction, remoteDelete | Structured messages. |

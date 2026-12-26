@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"strings"
 
@@ -37,6 +38,14 @@ func getAvatar(ctx context.Context, c *client.Client, p options) (result, error)
 
 func updateProfile(ctx context.Context, c *client.Client, p options) error {
 	opts := client.ProfileUpdate{RemoveAvatar: p.yes("remove-avatar")}
+	if p.has("mobile-coin-address") {
+		value := strings.TrimRight(p.get("mobile-coin-address"), "=")
+		address, err := base64.RawStdEncoding.DecodeString(value)
+		if err != nil || len(address) == 0 {
+			return errors.New("expected a base64 MobileCoin public address")
+		}
+		opts.MobileCoinAddress = address
+	}
 	if p.has("avatar") {
 		if opts.RemoveAvatar {
 			return errors.New("cannot set and remove avatar together")

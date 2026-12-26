@@ -136,3 +136,18 @@ func (c *Client) changePIN(ctx context.Context, pin string, remove bool) error {
 		return libsignal.RegistrationLock(ctx, c.asyncCtx, c.connMgr, c.aci, c.password, key, remove)
 	})
 }
+
+// ChangeUsername accepts a nickname or full username. A nil value deletes it.
+func (c *Client) ChangeUsername(ctx context.Context, value *string) (name, link string, err error) {
+	if c.store == nil {
+		return "", "", errors.New("client: not loaded")
+	}
+	if err = c.ensureCDSI(); err != nil {
+		return "", "", err
+	}
+	name, link, err = libsignal.ChangeUsername(ctx, c.asyncCtx, c.connMgr, c.aci, c.deviceID, c.password, value)
+	if err == nil {
+		err = c.store.SetUsername(name, link)
+	}
+	return
+}

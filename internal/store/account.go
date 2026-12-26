@@ -12,6 +12,8 @@ import (
 
 // Account holds all post-link credentials needed to authenticate and operate.
 type Account struct {
+	Username           string `json:"username,omitempty"`
+	UsernameLink       string `json:"usernameLink,omitempty"`
 	PNISignedPreKeyID  uint32 `json:"pniSignedPreKeyId,omitempty"`
 	PNIKyberPreKeyID   uint32 `json:"pniKyberPreKeyId,omitempty"`
 	AccountEntropyPool string `json:"accountEntropyPool,omitempty"`
@@ -99,5 +101,10 @@ func (s *Store) SetMasterKey(key []byte) error {
 		return fmt.Errorf("invalid storage master key")
 	}
 	_, err := s.db.Exec("UPDATE account SET value=json_set(CAST(value AS TEXT),'$.masterKey',?) WHERE key=?", base64.StdEncoding.EncodeToString(key), accountKey)
+	return err
+}
+
+func (s *Store) SetUsername(name, link string) error {
+	_, err := s.db.Exec("UPDATE account SET value=json_set(CAST(value AS TEXT),'$.username',?,'$.usernameLink',?) WHERE key=?", name, link, accountKey)
 	return err
 }

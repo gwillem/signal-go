@@ -37,6 +37,7 @@ import (
 )
 
 type chatResult struct {
+	data  []byte
 	forms *StickerUploadForms
 	ptr   *C.SignalAuthenticatedChatConnection
 	err   error

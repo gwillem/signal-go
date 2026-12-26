@@ -45,8 +45,8 @@ var commands = map[string]string{
 	"link":                       "name:n",
 	"register":                   "voice:v? captcha",
 	"verify":                     "pin:p",
-	"updateAccount":              "device-name:n discoverable-by-number unrestricted-unidentified-sender number-sharing",
-	"updateProfile":              "name given-name family-name about about-emoji avatar remove-avatar?",
+	"updateAccount":              "username:u delete-username? device-name:n discoverable-by-number unrestricted-unidentified-sender number-sharing",
+	"updateProfile":              "name given-name family-name about about-emoji mobile-coin-address avatar remove-avatar?",
 	"updateContact":              "name:n given-name family-name nick-given-name nick-family-name note expiration:e",
 	"removeContact":              "hide? forget?",
 	"listContacts":               "name detailed? all-recipients:a? blocked internal?",
@@ -150,6 +150,9 @@ func parse(args []string) (options, string, options, error) {
 		}
 		if name == "--deviceId" {
 			name = "--device-id"
+		}
+		if name == "--mobilecoin-address" {
+			name = "--mobile-coin-address"
 		}
 		if name == "--endsession" {
 			name = "--end-session"
