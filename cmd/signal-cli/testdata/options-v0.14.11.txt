@@ -1,0 +1,57 @@
+addDevice --uri
+addStickerPack --uri
+block --group --group-id -g
+daemon --http --ignore-attachments --ignore-avatars --ignore-stickers --ignore-stories --no-receive-stdout --receive-mode --send-read-receipts --socket --sse-keepalive-interval --tcp
+deleteLocalAccountData --ignore-registered
+finishChangeNumber --pin --verification-code -p -v
+getAttachment --group-id --id --recipient -g
+getAvatar --contact --group-id --profile -c -g -p
+getSticker --pack-id --sticker-id
+getUserStatus --username
+joinGroup --uri
+jsonRpc --ignore-attachments --ignore-avatars --ignore-stickers --ignore-stories --receive-mode --send-read-receipts
+link --name -n
+listAccounts
+listContacts --all-recipients --blocked --detailed --internal --name -a
+listDevices
+listGroups --detailed --group-id -d -g
+listIdentities --number -n
+listStickerPacks
+quitGroup --admin --delete --group --group-id -g
+receive --ignore-attachments --ignore-avatars --ignore-stickers --ignore-stories --max-messages --send-read-receipts --timeout -t
+register --captcha --recovery-key --reregister --totp --voice -v
+remoteDelete --group --group-id --note-to-self --target-timestamp --username -g -t -u
+removeContact --forget --hide
+removeDevice --device-id --deviceId -d
+removePin
+send --attachment --attachment-blurhash --attachment-dimensions --edit-timestamp --end-session --endsession --group --group-id --mention --message --message-from-stdin --no-urgent --note-to-self --notify-self --preview-description --preview-image --preview-title --preview-url --quote-attachment --quote-author --quote-group-id --quote-mention --quote-message --quote-text-style --quote-timestamp --sticker --story-author --story-timestamp --text-style --timestamp --username --view-once --voice-note -a -e -g -m -u
+sendAdminDelete --group --group-id --notify-self --story --target-author --target-timestamp -a -g -t
+sendContacts
+sendMessageRequestResponse --group --group-id --type --username -g -u
+sendPaymentNotification --note --receipt
+sendPinMessage --group --group-id --note-to-self --notify-self --pin-duration --story --target-author --target-timestamp --username -a -d -g -t -u
+sendPollCreate --group --group-id --no-multi --note-to-self --notify-self --option --question --username -g -o -q -u
+sendPollTerminate --group --group-id --note-to-self --notify-self --poll-timestamp --username -g -u
+sendPollVote --group --group-id --note-to-self --notify-self --option --poll-author --poll-timestamp --username --vote-count -g -o -u
+sendReaction --emoji --group --group-id --note-to-self --notify-self --remove --story --target-author --target-timestamp --username -a -e -g -r -t -u
+sendReceipt --target-timestamp --type -t
+sendStory --attachment --group-id --no-replies -a -g
+sendSyncRequest
+sendTyping --group --group-id --stop -g -s
+sendUnpinMessage --group --group-id --note-to-self --notify-self --story --target-author --target-timestamp --username -a -g -t -u
+setPin
+startChangeNumber --captcha --voice -v
+submitRateLimitChallenge --captcha --challenge
+terminateGroup --group --group-id -g
+trust --trust-all-known-keys --verified-fingerprint --verified-safety-number -a -v
+unblock --group --group-id -g
+unregister --delete-account
+updateAccount --delete-username --device-name --discoverable-by-number --number-sharing --unrestricted-unidentified-sender --username -n -u
+updateConfiguration --link-previews --read-receipts --typing-indicators --unidentified-delivery-indicators
+updateContact --expiration --family-name --given-name --name --nick-family-name --nick-given-name --note -e -n
+updateDevice --device-id --device-name --deviceId -d -n
+updateGroup --admin --avatar --ban --description --expiration --group --group-id --link --member --member-label --member-label-emoji --name --remove-admin --remove-member --reset-link --set-permission-add-member --set-permission-edit-details --set-permission-send-messages --unban -a -d -e -g -m -n -r
+updateProfile --about --about-emoji --avatar --family-name --given-name --mobile-coin-address --mobilecoin-address --name --remove-avatar
+uploadStickerPack
+verify --pin -p
+version

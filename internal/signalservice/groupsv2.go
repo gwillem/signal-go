@@ -247,7 +247,7 @@ func (s *Service) getAuthCredentialForToday(ctx context.Context) ([]byte, error)
 	return credential, nil
 }
 
-var errGroupForbidden = errors.New("group access forbidden (403)")
+var ErrGroupForbidden = errors.New("group access forbidden (403)")
 
 func (s *Service) groupRequest(ctx context.Context, secretParams libsignal.GroupSecretParams, method, suffix string, payload, output gproto.Message) error {
 	publicParams, err := secretParams.GetPublicParams()
@@ -305,7 +305,7 @@ func (s *Service) groupRequest(ctx context.Context, secretParams libsignal.Group
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusForbidden {
-		return errGroupForbidden
+		return ErrGroupForbidden
 	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("group %s: status %d", method, resp.StatusCode)
@@ -338,7 +338,7 @@ func (s *Service) FetchAllGroupDetails(ctx context.Context) (int, error) {
 
 		if err := s.FetchGroupDetails(ctx, g); err != nil {
 			// Remove groups we're no longer a member of
-			if errors.Is(err, errGroupForbidden) {
+			if errors.Is(err, ErrGroupForbidden) {
 				logf(s.logger, "removing group %s: no longer a member", g.GroupID[:8])
 				if delErr := s.store.DeleteGroup(g.GroupID); delErr != nil {
 					logf(s.logger, "failed to delete group %s: %v", g.GroupID[:8], delErr)

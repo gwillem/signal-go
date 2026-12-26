@@ -191,3 +191,8 @@
 
 - Checked Android RegistrationApiV2 and MasterKey and Java RegistrationManagerImpl. Added --reregister and ACI-based --recovery-key with optional --totp. Existing identities and profile keys are reused. Atomic registration accepts the signed and last-resort keys in the initial request, eliminating two failure points before local credential storage.
 - The mock checked the ACI authorization header, omission of phone discoverability and verification session, TOTP, registration-lock retry, preserved profile key, numberless response, and rejection of malformed recovery keys. Tests passed with vet. Neither live primary was re-registered. Support for accounts without a phone number beyond registration remains partial.
+
+## 2026-12-26 · CLI contract comparison
+
+- Extracted all 57 documented commands and 309 applicable command and option spellings from the v0.14.11 command reference and Java subparsers. Stored the fixture in cmd/signal-cli/testdata and added a Go regression test. Moved aliases into the shared schema. Tested all command help paths.
+- Aligned group listings with the Java JSON and plain formats, including access lost to a group. Added multiple targets for message request responses. Native tests passed. The fixture checks names and option availability. Behavioral comparisons remain separate.

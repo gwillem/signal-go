@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gwillem/signal-go/internal/proto"
+	"github.com/gwillem/signal-go/internal/signalservice"
 	"github.com/gwillem/signal-go/internal/store"
 )
 
@@ -449,3 +450,6 @@ func (c *Client) ForgetContact(id string) error {
 	}
 	return c.store.ForgetContact(id)
 }
+
+// ErrGroupForbidden indicates the current account cannot read a group.
+var ErrGroupForbidden = signalservice.ErrGroupForbidden

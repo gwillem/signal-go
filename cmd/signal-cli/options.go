@@ -67,7 +67,7 @@ var commands = map[string]string{
 	"sendPinMessage":             targets + " target-author:a target-timestamp:t pin-duration:d username:u+ story?",
 	"sendUnpinMessage":           targets + " target-author:a target-timestamp:t username:u+ story?",
 	"sendAdminDelete":            "group-id:g target-author:a target-timestamp:t story? notify-self?",
-	"sendMessageRequestResponse": "group-id:g type username:u+",
+	"sendMessageRequestResponse": "group-id:g+ type username:u+",
 	"sendPaymentNotification":    "receipt note",
 	"receive":                    receiveOpts + " timeout:t max-messages",
 	"daemon":                     receiveOpts + " socket* tcp* http* receive-mode no-receive-stdout? sse-keepalive-interval",
@@ -115,6 +115,11 @@ func schema(spec string) map[string]option {
 			out["-"+short] = def
 		}
 	}
+	for alias, canonical := range map[string]string{"--deviceId": "--device-id", "--endsession": "--end-session", "--group": "--group-id", "--mobilecoin-address": "--mobile-coin-address"} {
+		if def, ok := out[canonical]; ok {
+			out[alias] = def
+		}
+	}
 	return out
 }
 func isFlag(v string) bool { return len(v) > 1 && v[0] == '-' && !unicode.IsDigit(rune(v[1])) }
@@ -147,18 +152,6 @@ func parse(args []string) (options, string, options, error) {
 		name, value, set := strings.Cut(arg, "=")
 		if cmd == "" && (name == "-vv" || name == "-vvv") {
 			name = "-v"
-		}
-		if name == "--deviceId" {
-			name = "--device-id"
-		}
-		if name == "--mobilecoin-address" {
-			name = "--mobile-coin-address"
-		}
-		if name == "--endsession" {
-			name = "--end-session"
-		}
-		if name == "--group" {
-			name = "--group-id"
 		}
 		def, ok := specs[name]
 		if !ok {

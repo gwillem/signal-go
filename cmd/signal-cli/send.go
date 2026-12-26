@@ -282,6 +282,22 @@ func send(ctx context.Context, c *client.Client, cmd string, p options) (result,
 		for _, user := range p["username"] {
 			p["recipient"] = append(p["recipient"], usernameTarget(user))
 		}
+		var messages []*proto.Content
+		for _, key := range []string{"recipient", "group-id"} {
+			for _, target := range p[key] {
+				msg, err := makeContent(cmd, options{"type": p["type"], key: {target}}, resolve)
+				if err != nil {
+					return result{}, err
+				}
+				messages = append(messages, msg)
+			}
+		}
+		for i, msg := range messages {
+			if err := c.SendContent(ctx, c.ACI(), false, msg, timestamp+uint64(i), false, true); err != nil {
+				return result{}, err
+			}
+		}
+		return empty(), nil
 	}
 	msg, err := makeContent(cmd, p, resolve)
 	if err != nil {

@@ -7,7 +7,7 @@ device using a new Go data directory. The old sgnl tool remains available.
 
 ## Command inventory
 
-All 57 documented commands have Go handlers.
+All 57 documented commands have Go handlers. TestCommandSurface checks 309 command and flag combinations from the Java subparsers, including aliases.
 Coverage of a name does not imply matching every flag, output value, error
 code or server response. Run `./signal-cli COMMAND --help` for option names.
 
@@ -23,7 +23,7 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | listContacts, updateContact, removeContact, block, unblock | Names, nicknames, notes, hiding, local removal, forgetting, synchronized blocking and versioned timers. Profile details and internal flags are partial. |
 | sendContacts, sendSyncRequest | Binary contact records with inline avatars and timers. Requests contacts, block lists, settings and keys. Group discovery uses storage. |
 | updateProfile, getAvatar | Names, about text, emoji, avatar upload and removal. Retrieve profile, contact and group avatars. Signed MobileCoin profile addresses tested offline. |
-| listGroups | Local records. Detailed queries refresh membership, admins, description and expiry. Includes pending and banned members, permissions, labels and active invite links. |
+| listGroups | Refreshes membership, admins, description and expiry for listed groups. A forbidden group retains its local name with isMember false. Includes pending and banned members, permissions, labels and active invite links. |
 | send | Direct, group, note to self, attachments, view once, editing, quoting, mentions, formatting link previews, private reply quotes, sticker and story contexts, voice notes, dimensions and BlurHash. End-session archives local sessions. Image detection covers PNG, JPEG and GIF. |
 | sendTyping, sendReceipt, sendReaction, remoteDelete | Structured messages. |
 | sendPollCreate, sendPollVote, sendPollTerminate, sendPinMessage, sendUnpinMessage, sendAdminDelete | Structured data messages. Server permission checks and every recipient combination have not been tested live. |

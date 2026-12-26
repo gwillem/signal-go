@@ -406,15 +406,19 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 				continue
 			}
 			row := object{"id": gid, "name": g.Name, "isBlocked": blocked.Contains(g.GroupID)}
-			if p.yes("detailed") || p.has("group-id") {
-				g, err = c.RefreshGroup(ctx, g.GroupID)
-				if err != nil {
-					return result{}, err
-				}
-				describeGroup(c, g, row)
+			fresh, err := c.RefreshGroup(ctx, g.GroupID)
+			if err == nil {
+				g = fresh
+			} else if !errors.Is(err, client.ErrGroupForbidden) {
+				return result{}, err
 			}
+			describeGroup(c, g, row)
 			rows = append(rows, row)
-			fmt.Fprintf(&text, "Id: %s Name: %s\n", gid, g.Name)
+			if p.yes("detailed") {
+				fmt.Fprintln(&text, groupDescription(c, g, gid, row))
+			} else {
+				fmt.Fprintf(&text, "Id: %s Name: %s  Active: %t Blocked: %t Terminated: %t\n", gid, g.Name, row["isMember"], row["isBlocked"], g.Terminated)
+			}
 		}
 	case "listContacts":
 		blocked, err := c.BlockList()

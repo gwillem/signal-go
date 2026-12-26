@@ -7,6 +7,7 @@ import (
 	client "github.com/gwillem/signal-go"
 	"math"
 	"slices"
+	"strings"
 )
 
 func (p options) optional(key string) *string {
@@ -117,4 +118,23 @@ func describeGroup(c *client.Client, g *client.Group, row object) {
 		}
 		row[k] = items
 	}
+}
+
+func groupDescription(c *client.Client, g *client.Group, gid string, row object) string {
+	list := func(ids []string) string {
+		members := make([]string, 0, len(ids))
+		for _, id := range ids {
+			members = append(members, identifier(c.LookupNumber(id), id))
+		}
+		return "[" + strings.Join(members, ", ") + "]"
+	}
+	expiry := "disabled"
+	if g.Expiration != 0 {
+		expiry = fmt.Sprintf("%ds", g.Expiration)
+	}
+	link := g.InviteLink
+	if link == "" {
+		link = "-"
+	}
+	return fmt.Sprintf("Id: %s Name: %s Description: %s Active: %t Blocked: %t Terminated: %t Members: %s Pending members: %s Requesting members: %s Banned: %s Message expiration: %s Link: %s", gid, g.Name, g.Description, row["isMember"], row["isBlocked"], g.Terminated, list(g.MemberACIs), list(g.PendingMembers), list(g.RequestingMembers), list(g.BannedMembers), expiry, link)
 }
