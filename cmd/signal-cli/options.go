@@ -19,8 +19,8 @@ var commands = map[string]string{
 	"version":       "", "listAccounts": "", "listDevices": "", "link": "name:n", "register": "voice:v? captcha", "verify": "",
 	"updateAccount": "discoverable-by-number unrestricted-unidentified-sender number-sharing",
 	"updateProfile": "name given-name family-name", "updateContact": "name given-name family-name", "removeContact": "",
-	"listContacts": "name detailed? all-recipients:a?", "listGroups": "group-id:g+ detailed:d?", "getUserStatus": "", "sendSyncRequest": "",
-	"send":         targets + " attachment:a+ view-once? message:m message-from-stdin? timestamp edit-timestamp no-urgent? quote-timestamp quote-author quote-message preview-url preview-title preview-description",
+	"listContacts": "name detailed? all-recipients:a?", "listGroups": "group-id:g+ detailed:d?", "getUserStatus": "username:u+", "submitRateLimitChallenge": "challenge captcha", "sendSyncRequest": "",
+	"send":         targets + " username:u+ attachment:a+ view-once? message:m message-from-stdin? timestamp edit-timestamp no-urgent? quote-timestamp quote-author quote-message preview-url preview-title preview-description",
 	"sendReaction": targets + " emoji:e target-author:a target-timestamp:t remove:r?",
 	"sendTyping":   "group-id:g stop:s?", "sendReceipt": "target-timestamp:t+ type",
 	"remoteDelete":               "group-id:g+ target-timestamp:t",
@@ -167,11 +167,11 @@ func validateArgs(cmd string, p options) error {
 		}
 	case "listContacts":
 	case "getUserStatus":
-		if n == 0 {
+		if n == 0 && !p.has("username") {
 			return fmt.Errorf("specify recipients")
 		}
 	case "send", "remoteDelete", "sendReaction", "sendTyping", "sendPollCreate", "sendPollVote", "sendPollTerminate", "sendPinMessage", "sendUnpinMessage", "sendAdminDelete", "sendMessageRequestResponse":
-		if n == 0 && !p.has("group-id") && !p.yes("note-to-self") {
+		if n == 0 && !p.has("username") && !p.has("group-id") && !p.yes("note-to-self") {
 			return fmt.Errorf("missing recipient or group")
 		}
 		if cmd == "sendAdminDelete" && (n != 0 || !p.has("group-id")) {

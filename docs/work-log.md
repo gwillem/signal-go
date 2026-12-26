@@ -45,3 +45,8 @@
 
 - Checked Android's attachment padding, encryption stream, CDN service and view-once transcript handling. Added authenticated uploads, bounded downloads, digest verification, account-scoped file storage and getAttachment. JSON-RPC accepts data URIs only so a caller cannot read arbitrary files.
 - Added local TLS CDN tests and a regression test that sync transcripts withhold view-once attachment keys. Secondary download and receipt failures are reported without suppressing the event. The native suite passed.
+
+## 2026-12-26 · Usernames and rate limits
+
+- Followed Android UsernameApi and RateLimitChallengeApi and the libsignal chat request definitions. Added username and share-link lookup through libsignal, send and getUserStatus flags, and submitRateLimitChallenge. Lookup requests omit account credentials and redact lookup paths in verbose output.
+- Verified request bodies, credentials, malformed input and log redaction with a local server. Native make test passed.

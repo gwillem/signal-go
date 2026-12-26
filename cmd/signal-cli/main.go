@@ -313,15 +313,27 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 			rows = append(rows, row)
 			fmt.Fprintf(&text, "Number: %s Name: %s UUID: %s\n", x.Number, x.Name, x.ACI)
 		}
+	case "submitRateLimitChallenge":
+		return empty(), c.SubmitRateLimitChallenge(ctx, p.get("challenge"), p.get("captcha"))
 	case "getUserStatus":
-		found, err := c.LookupNumbers(ctx, p["recipient"])
-		if err != nil {
-			return result{}, err
+		if p.has("recipient") {
+			found, err := c.LookupNumbers(ctx, p["recipient"])
+			if err != nil {
+				return result{}, err
+			}
+			for _, number := range p["recipient"] {
+				aci, ok := found[number]
+				rows = append(rows, object{"recipient": number, "number": number, "uuid": nullable(aci), "isRegistered": ok})
+				fmt.Fprintf(&text, "%s: %t\n", number, ok)
+			}
 		}
-		for _, number := range p["recipient"] {
-			aci, ok := found[number]
-			rows = append(rows, object{"recipient": number, "number": number, "uuid": nullable(aci), "isRegistered": ok})
-			fmt.Fprintf(&text, "%s: %t\n", number, ok)
+		for _, user := range p["username"] {
+			name, id, err := c.LookupUsername(ctx, user)
+			if err != nil {
+				return result{}, err
+			}
+			rows = append(rows, object{"recipient": user, "username": nullable(name), "uuid": nullable(id), "isRegistered": id != ""})
+			fmt.Fprintf(&text, "%s: %t\n", user, id != "")
 		}
 	case "updateContact", "updateProfile":
 		name := p.get("given-name")

@@ -581,6 +581,12 @@ func (c *Client) SendGroup(ctx context.Context, groupID string, text string) err
 // For phone numbers, first checks the local contact store, then falls back to CDSI lookup.
 func (c *Client) resolveRecipient(ctx context.Context, recipient string) (string, error) {
 	switch {
+	case strings.HasPrefix(recipient, "u:"), strings.HasPrefix(recipient, "https://signal.me/#eu/"):
+		_, aci, err := c.LookupUsername(ctx, recipient)
+		if err == nil && aci == "" {
+			err = fmt.Errorf("username not registered")
+		}
+		return aci, err
 	case isUUID(recipient), isPNIServiceID(recipient):
 		return recipient, nil
 	case isE164(recipient):

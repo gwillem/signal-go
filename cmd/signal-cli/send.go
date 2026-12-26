@@ -244,6 +244,13 @@ func send(ctx context.Context, c *client.Client, cmd string, p options) (result,
 		}
 		targets = append(targets, destination{id: id, group: g})
 	}
+	for _, user := range p["username"] {
+		id, err := resolve("u:" + user)
+		if err != nil {
+			return result{}, err
+		}
+		targets = append(targets, destination{id: id})
+	}
 	for _, r := range p["recipient"] {
 		id, err := resolve(r)
 		if err != nil {

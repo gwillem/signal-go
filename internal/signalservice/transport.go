@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -60,7 +61,7 @@ func (t *Transport) Do(req *http.Request) (*http.Response, error) {
 		}
 
 		if resp.StatusCode != http.StatusTooManyRequests {
-			logf(t.logger, "http %s %s → %d", req.Method, req.URL.Path, resp.StatusCode)
+			logf(t.logger, "http %s %s → %d", req.Method, requestLogPath(req), resp.StatusCode)
 			return resp, nil
 		}
 
@@ -81,7 +82,7 @@ func (t *Transport) Do(req *http.Request) (*http.Response, error) {
 
 		if attempt == maxRetries {
 			logf(t.logger, "http %s %s → 429 (no retries left, Retry-After: %s)",
-				req.Method, req.URL.Path, resp.Header.Get("Retry-After"))
+				req.Method, requestLogPath(req), resp.Header.Get("Retry-After"))
 			return &http.Response{
 				StatusCode: http.StatusTooManyRequests,
 				Header:     resp.Header,
@@ -91,7 +92,7 @@ func (t *Transport) Do(req *http.Request) (*http.Response, error) {
 		}
 
 		logf(t.logger, "http %s %s → 429, retrying in %v (attempt %d/%d, Retry-After: %s)",
-			req.Method, req.URL.Path, wait, attempt+1, maxRetries,
+			req.Method, requestLogPath(req), wait, attempt+1, maxRetries,
 			resp.Header.Get("Retry-After"))
 
 		select {
@@ -233,4 +234,12 @@ func (t *Transport) PatchJSON(ctx context.Context, path string, body any, auth *
 		return nil, 0, fmt.Errorf("transport: marshal request: %w", err)
 	}
 	return t.Patch(ctx, path, data, auth)
+}
+
+// Username lookups include private identifiers in the path.
+func requestLogPath(req *http.Request) string {
+	if strings.HasPrefix(req.URL.Path, "/v1/accounts/username_") {
+		return "/v1/accounts/username_*"
+	}
+	return req.URL.Path
 }

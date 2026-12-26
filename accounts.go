@@ -185,3 +185,20 @@ func (c *Client) DownloadAttachment(ctx context.Context, ptr *proto.AttachmentPo
 	}
 	return c.service.DownloadAttachment(ctx, ptr)
 }
+
+// LookupUsername resolves a username or username link. The returned ACI is
+// empty when the link or username is no longer registered.
+func (c *Client) LookupUsername(ctx context.Context, username string) (string, string, error) {
+	if c.service == nil {
+		return "", "", fmt.Errorf("client: not loaded")
+	}
+	return c.service.LookupUsername(ctx, username)
+}
+
+// SubmitRateLimitChallenge submits a solved CAPTCHA for a proof-required response.
+func (c *Client) SubmitRateLimitChallenge(ctx context.Context, challenge, captcha string) error {
+	if c.service == nil {
+		return fmt.Errorf("client: not loaded")
+	}
+	return c.service.SubmitRateLimitChallenge(ctx, challenge, captcha)
+}
