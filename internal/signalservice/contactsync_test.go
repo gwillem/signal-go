@@ -105,3 +105,9 @@ func TestParseContactStream_WithAvatar(t *testing.T) {
 		t.Errorf("number = %q, want %q", contacts[0].GetNumber(), num)
 	}
 }
+
+func TestContactLengthOverflow(t *testing.T) {
+	if _, err := parseContactStream(binary.AppendUvarint(nil, ^uint64(0))); err == nil {
+		t.Fatal("accepted oversized record")
+	}
+}

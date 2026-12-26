@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gwillem/signal-go/internal/libsignal"
 	"github.com/gwillem/signal-go/internal/proto"
 	"github.com/gwillem/signal-go/internal/signalcrypto"
@@ -164,6 +165,24 @@ func (r *Receiver) run(ctx context.Context, conn wsConn, yield func(Message, err
 	}
 }
 
+// serviceID handles the binary fields used by current Signal servers and
+// the older string fields. ACI is 16 bytes, PNI adds a leading kind byte.
+func serviceID(raw []byte, legacy string) string {
+	if len(raw) == 0 {
+		return legacy
+	}
+	var prefix string
+	if len(raw) == 17 && raw[0] == 1 {
+		prefix = "PNI:"
+		raw = raw[1:]
+	}
+	id, err := uuid.FromBytes(raw)
+	if err != nil || id == uuid.Nil {
+		return ""
+	}
+	return prefix + id.String()
+}
+
 // handleEnvelope parses an Envelope protobuf and decrypts the content.
 // Returns nil, nil for internal control traffic.
 func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, error) {
@@ -175,13 +194,18 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 	dumpEnvelope(r.debugDir, data, &env, r.logger)
 
 	envType := env.GetType()
+	senderACI := serviceID(env.SourceServiceIdBinary, env.GetSourceServiceId())
+	destServiceID := serviceID(env.DestinationServiceIdBinary, env.GetDestinationServiceId())
+	if (len(env.DestinationServiceIdBinary) > 0 && destServiceID == "") || (envType != proto.Envelope_UNIDENTIFIED_SENDER && envType != proto.Envelope_SERVER_DELIVERY_RECEIPT && senderACI == "") {
+		return nil, fmt.Errorf("missing or invalid envelope service ID")
+	}
 	logf(r.logger, "envelope type=%v sender=%s device=%d timestamp=%d contentLen=%d destination=%s",
-		envType, env.GetSourceServiceId(), env.GetSourceDevice(), env.GetTimestamp(), len(env.GetContent()), env.GetDestinationServiceId())
+		envType, senderACI, env.GetSourceDevice(), env.GetTimestamp(), len(env.GetContent()), destServiceID)
 
 	// Use PNI identity if message is addressed to our PNI.
 	// iPhone sends messages to PNI when the contact was discovered via phone number lookup (CDSI).
 	var identityStore libsignal.IdentityKeyStore = r.cryptoStore
-	destServiceID := env.GetDestinationServiceId()
+
 	if strings.HasPrefix(destServiceID, "PNI:") {
 		logf(r.logger, "message addressed to PNI, using PNI identity for decryption")
 		identityStore = r.dataStore.PNI()
@@ -201,7 +225,6 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 		return nil, fmt.Errorf("empty envelope content")
 	}
 
-	senderACI := env.GetSourceServiceId()
 	senderDevice := env.GetSourceDevice()
 
 	// Handle PLAINTEXT_CONTENT (retry receipts).
@@ -312,6 +335,12 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 
 	// Handle SyncMessage subtypes.
 	if sm := contentProto.GetSyncMessage(); sm != nil {
+		if senderACI == "" || senderACI != r.localACI {
+			return nil, fmt.Errorf("sync message from a different account")
+		}
+		if sm.Sent != nil && sm.Sent.Timestamp == nil {
+			return nil, fmt.Errorf("sync message missing sent timestamp")
+		}
 		logf(r.logger, "SyncMessage: sent=%v contacts=%v request=%v read=%v keys=%v",
 			sm.Sent != nil, sm.Contacts != nil, sm.Request != nil, sm.Read != nil, sm.Keys != nil)
 
@@ -322,7 +351,7 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 				dm = sent.EditMessage.DataMessage
 			}
 			if dm != nil {
-				recipient := sent.GetDestinationServiceId()
+				recipient := serviceID(sent.DestinationServiceIdBinary, sent.GetDestinationServiceId())
 				msg := &Message{
 					Sender:    senderACI,
 					Device:    senderDevice,
@@ -627,7 +656,7 @@ func (r *Receiver) handleContactSync(ctx context.Context, contacts *proto.SyncMe
 
 	var storeContacts []*store.Contact
 	for _, cd := range parsed {
-		aci := cd.GetAci()
+		aci := serviceID(cd.AciBinary, cd.GetAci())
 		if aci == "" {
 			continue
 		}
@@ -728,7 +757,7 @@ func (r *Receiver) fetchAndCacheProfileName(ctx context.Context, aci string, pro
 		return ""
 	}
 
-	logf(r.logger, "fetched profile name for %s: %q", aci, name)
+	logf(r.logger, "fetched profile name")
 
 	// Cache the name in contact store
 	contact, _ := r.dataStore.GetContactByACI(aci)

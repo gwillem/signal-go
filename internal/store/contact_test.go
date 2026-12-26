@@ -187,3 +187,16 @@ func TestLookupACI_NotFound(t *testing.T) {
 	}
 }
 
+func TestSyncPreservesProfileKey(t *testing.T) {
+	st := tempStore(t)
+	if err := st.SaveContact(&Contact{ACI: "example", ProfileKey: []byte("existing")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveContacts([]*Contact{{ACI: "example", Name: "updated"}}); err != nil {
+		t.Fatal(err)
+	}
+	row, err := st.GetContactByACI("example")
+	if err != nil || row.Name != "updated" || string(row.ProfileKey) != "existing" {
+		t.Fatal("contact sync lost existing data", err)
+	}
+}

@@ -774,7 +774,37 @@ type DeviceInfo = signalservice.DeviceInfo
 
 // Devices returns the list of registered devices for this account.
 func (c *Client) Devices(ctx context.Context) ([]DeviceInfo, error) {
-	return c.service.GetDevices(ctx)
+	if c.service == nil {
+		return nil, fmt.Errorf("client: not loaded")
+	}
+	devices, err := c.service.GetDevices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	priv, err := c.store.GetIdentityKeyPair()
+	if err != nil {
+		return nil, err
+	}
+	defer priv.Destroy()
+	pub, err := priv.PublicKey()
+	if err != nil {
+		return nil, err
+	}
+	defer pub.Destroy()
+	pair := &libsignal.IdentityKeyPair{PublicKey: pub, PrivateKey: priv}
+	for i, device := range devices {
+		if device.Name == "" {
+			continue
+		}
+		encrypted, e := base64.RawStdEncoding.DecodeString(strings.TrimRight(device.Name, "="))
+		if e != nil {
+			continue
+		}
+		if name, e := provisioncrypto.DecryptDeviceName(encrypted, pair); e == nil {
+			devices[i].Name = name
+		}
+	}
+	return devices, nil
 }
 
 // UpdateAttributes updates account attributes on the Signal server.

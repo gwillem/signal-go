@@ -17,7 +17,7 @@ type Contact struct {
 // SaveContact upserts a single contact.
 func (s *Store) SaveContact(c *Contact) error {
 	_, err := s.db.Exec(
-		"INSERT OR REPLACE INTO contact (aci, number, name, profile_key) VALUES (?, ?, ?, ?)",
+		"INSERT INTO contact (aci, number, name, profile_key) VALUES (?, ?, ?, ?) ON CONFLICT(aci) DO UPDATE SET number=excluded.number, name=excluded.name, profile_key=coalesce(excluded.profile_key,contact.profile_key)",
 		c.ACI, c.Number, c.Name, c.ProfileKey,
 	)
 	if err != nil {
@@ -77,7 +77,7 @@ func (s *Store) SaveContacts(contacts []*Contact) error {
 	}
 	defer tx.Rollback()
 
-	stmt, err := tx.Prepare("INSERT OR REPLACE INTO contact (aci, number, name, profile_key) VALUES (?, ?, ?, ?)")
+	stmt, err := tx.Prepare("INSERT INTO contact (aci, number, name, profile_key) VALUES (?, ?, ?, ?) ON CONFLICT(aci) DO UPDATE SET number=excluded.number, name=excluded.name, profile_key=coalesce(excluded.profile_key,contact.profile_key)")
 	if err != nil {
 		return fmt.Errorf("store: prepare: %w", err)
 	}

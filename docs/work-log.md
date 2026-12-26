@@ -64,3 +64,10 @@
 
 - Checked Signal-Android VerifyDisplayScreenViewModel, IdentityTable and SignalBaseIdentityKeyStore, and signal-cli's direction-specific trust rules. Replaced the legacy sgnl fingerprint implementation with libsignal v2 fingerprints. Added listIdentities, trust, and on-first-use, never and always policies.
 - Persist verification and the date of key changes. A changed incoming key cannot overwrite a verified record. Verification matches the precise stored key. Tests exercise stale verification, a replacement key, explicit approval, invalid safety numbers and persistence. The native suite passed with vet enabled.
+
+## 2026-12-26 · Live linked-device validation
+
+- Linked two Go secondary devices to the supplied Java primaries in a separate private data directory. No registration change was needed. Excluded the account notes from Git.
+- The first live receive failed with an empty address. Compared the Android cipher and EnvelopeContentValidator against incoming envelopes. Current servers send binary ACI and PNI fields. Added binary ID handling to envelope, transcript and contact decoding, and reject foreign sync content. Updated a real libsignal decryption test to use the binary sender.
+- Fixed contact-stream length overflow, preserved profile keys during contact sync, decrypted device labels and removed request body and profile name logging.
+- Native tests passed. Sent text from Go to Java. Sent a file and text from Java to Go, then from Go to Java and its linked Go device. Both getAttachment on Java and the Go download yielded the original bytes. Live device listing showed the linked device name. Initial post-link group discovery reported a missing master key.

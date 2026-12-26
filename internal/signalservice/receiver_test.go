@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/google/uuid"
 	"github.com/gwillem/signal-go/internal/libsignal"
 	"github.com/gwillem/signal-go/internal/proto"
 	"github.com/gwillem/signal-go/internal/signalcrypto"
@@ -217,11 +218,11 @@ func setupAliceAndBob(t *testing.T) (bobStore *store.Store, senderACI string, en
 	}
 	defer bundle.Destroy()
 
-	if err := libsignal.ProcessPreKeyBundle(bundle, bobAddr, testAddress(t, "alice-aci", 1), aliceSessionStore, aliceIdentityStore, time.Now()); err != nil {
+	if err := libsignal.ProcessPreKeyBundle(bundle, bobAddr, testAddress(t, "18a41709-53f9-4cca-bbde-401db21d2f19", 1), aliceSessionStore, aliceIdentityStore, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
-	senderACI = "alice-aci"
+	senderACI = "18a41709-53f9-4cca-bbde-401db21d2f19"
 
 	encryptAsAlice = func(text string) ([]byte, uint8) {
 		t.Helper()
@@ -243,7 +244,7 @@ func setupAliceAndBob(t *testing.T) (bobStore *store.Store, senderACI string, en
 		}
 		defer addr.Destroy()
 
-		ciphertext, err := libsignal.Encrypt(contentBytes, addr, testAddress(t, "alice-aci", 1), aliceSessionStore, aliceIdentityStore, time.Now())
+		ciphertext, err := libsignal.Encrypt(contentBytes, addr, testAddress(t, "18a41709-53f9-4cca-bbde-401db21d2f19", 1), aliceSessionStore, aliceIdentityStore, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -360,15 +361,16 @@ func newTestReceiver(t *testing.T, data receiverDataStore, crypto cryptoStore, d
 func TestHandleEnvelopeDirect(t *testing.T) {
 	bobStore, senderACI, encryptAsAlice := setupAliceAndBob(t)
 	ct, _ := encryptAsAlice("direct test")
+	binarySender := uuid.MustParse(senderACI)
 
 	timestamp := uint64(time.Now().UnixMilli())
 	senderDevice := uint32(1)
 	env := &proto.Envelope{
-		Type:            proto.Envelope_PREKEY_BUNDLE.Enum(),
-		SourceServiceId: &senderACI,
-		SourceDevice:    &senderDevice,
-		Timestamp:       &timestamp,
-		Content:         ct,
+		Type:                  proto.Envelope_PREKEY_BUNDLE.Enum(),
+		SourceServiceIdBinary: binarySender[:],
+		SourceDevice:          &senderDevice,
+		Timestamp:             &timestamp,
+		Content:               ct,
 	}
 	envBytes, err := pb.Marshal(env)
 	if err != nil {
@@ -869,5 +871,12 @@ func TestPopulateContactInfoNoProfileKeyNoFetch(t *testing.T) {
 	}
 	if msg.SenderName != "" {
 		t.Errorf("SenderName: got %q, want empty", msg.SenderName)
+	}
+}
+
+func TestServiceID(t *testing.T) {
+	id := uuid.New()
+	if serviceID(id[:], "") != id.String() || serviceID(append([]byte{1}, id[:]...), "") != "PNI:"+id.String() || serviceID([]byte{1, 2}, "legacy") != "" || serviceID(nil, "legacy") != "legacy" {
+		t.Fatal("incorrect service address")
 	}
 }

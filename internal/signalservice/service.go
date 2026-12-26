@@ -94,7 +94,6 @@ func NewService(cfg ServiceConfig) *Service {
 	return s
 }
 
-
 // --- Keys API ---
 
 // GetPreKeys fetches a recipient's pre-key bundle.
@@ -190,8 +189,6 @@ func (s *Service) SendMessage(ctx context.Context, destination string, msg *outg
 	if err != nil {
 		return fmt.Errorf("marshal message: %w", err)
 	}
-
-	logf(s.logger, "http PUT /v1/messages/%s body=%s", destination, string(body))
 
 	respBody, status, err := s.transport.Put(ctx, "/v1/messages/"+destination, body, &s.auth)
 	if err != nil {
@@ -472,7 +469,7 @@ func (s *Service) SetProfile(ctx context.Context, aci string, profileKey []byte,
 		return fmt.Errorf("marshal profile: %w", err)
 	}
 
-	logf(s.logger, "setting profile: version=%s name=%q", version, name)
+	logf(s.logger, "setting profile")
 
 	respBody, status, err := s.transport.Put(ctx, "/v1/profile", body, &s.auth)
 	if err != nil {
@@ -502,7 +499,6 @@ func (s *Service) SendGroupMessage(ctx context.Context, groupID string, text str
 	return s.groupSender.sendGroupMessage(ctx, groupID, text)
 }
 
-
 // --- Sender proxy methods for code that still lives on Service (contactsync) ---
 
 func (s *Service) sendEncryptedMessage(ctx context.Context, recipient string, contentBytes []byte) error {
@@ -531,4 +527,3 @@ func isGroupID(s string) bool {
 	}
 	return true
 }
-

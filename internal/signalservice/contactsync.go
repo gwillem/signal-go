@@ -23,7 +23,7 @@ func parseContactStream(data []byte) ([]*proto.ContactDetails, error) {
 		}
 		offset += n
 
-		if offset+int(msgLen) > len(data) {
+		if msgLen > uint64(len(data)-offset) {
 			return nil, fmt.Errorf("contactsync: message overflows data at offset %d", offset)
 		}
 
