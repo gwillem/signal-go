@@ -302,3 +302,54 @@ func TestVerifyStoredIdentity(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 }
+
+func TestDeleteLocalAccountGuard(t *testing.T) {
+	dir := testDir(t)
+	a := &app{dir: dir}
+	defer a.close()
+	acc, err := a.open(testACI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(acc.attachmentDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := acc.attachmentPath("id")
+	if err = os.WriteFile(file, []byte("test"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "other")
+	if err = os.WriteFile(other, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.execute(t.Context(), testACI, "deleteLocalAccountData", options{}); err == nil {
+		t.Fatal("deleted registered account")
+	}
+	force := options{"ignore-registered": {"true"}}
+	acc.receivers = 1
+	if _, err = a.execute(t.Context(), testACI, "deleteLocalAccountData", force); err == nil {
+		t.Fatal("deleted active database")
+	}
+	acc.receivers = 0
+	if _, err = a.execute(t.Context(), testACI, "deleteLocalAccountData", force); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("attachment retained")
+	}
+	if _, err = os.Stat(other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.open(testACI); err == nil {
+		t.Fatal("still open")
+	}
+}
+
+func TestDeviceIDValidation(t *testing.T) {
+	dir := testDir(t)
+	for _, args := range [][]string{{"removeDevice", "-d", "1"}, {"updateDevice", "-d", "-1", "-n", "test"}, {"updateDevice", "-d", "1"}} {
+		if run(t.Context(), append([]string{"-d", dir}, args...), nil, io.Discard, io.Discard) == 0 {
+			t.Fatal(args)
+		}
+	}
+}

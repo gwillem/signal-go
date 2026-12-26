@@ -82,3 +82,9 @@
 
 - Added primary-device block, unblock and updateConfiguration commands. Store the block list independently of contact names so a missing or removed contact cannot undo a block. Merge only the configuration fields present in a sync.
 - Followed Android MessageContentProcessor and SyncMessageProcessor for filtering, added the timestamped block-list fields alongside the legacy fields, and applied randomized sync padding. Tests cover legacy and current formats, sender and group filtering, and partial settings updates. Both linked accounts now have storage keys.
+
+## 2026-12-26 · Device administration
+
+- Checked LinkDeviceApi, AccountApiV2 and libsignal's chat listener lifecycle. Added authenticated chat operations for updateDevice, removeDevice, unregister and explicit account deletion. Management connections release received messages without acknowledging them.
+- Added local deletion with registered-account and active-receiver guards. Account attachments now live in separate per-account directories for cleanup. Added tests using temporary stores and invalid device IDs. Native and vet suites passed.
+- Successfully set and retrieved the label on a Go secondary with libsignal chat. Destructive server operations were not exercised on live accounts.

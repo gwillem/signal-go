@@ -116,7 +116,15 @@ func (s *server) acquire() {
 			fmt.Fprintln(s.stderr, err)
 			continue
 		}
+		acc.mu.Lock()
+		if acc.deleted {
+			acc.mu.Unlock()
+			continue
+		}
+		acc.receivers++
+		acc.mu.Unlock()
 		s.workers.Go(func() {
+			defer func() { acc.mu.Lock(); acc.receivers--; acc.mu.Unlock() }()
 			for ctx.Err() == nil {
 				for m, err := range acc.ReceiveEvents(ctx) {
 					if ctx.Err() != nil {

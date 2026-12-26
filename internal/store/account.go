@@ -12,6 +12,7 @@ import (
 
 // Account holds all post-link credentials needed to authenticate and operate.
 type Account struct {
+	Unregistered      bool   `json:"unregistered,omitempty"`
 	Number            string `json:"number"`
 	ACI               string `json:"aci"`
 	PNI               string `json:"pni"`

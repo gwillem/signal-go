@@ -15,6 +15,10 @@ const receiveOpts = "ignore-attachments? ignore-stories? ignore-avatars? ignore-
 const globals = "account:a data-dir:d config:c output:o verbose:v? log-file service-environment trust-new-identities version? help:h?"
 
 var commands = map[string]string{
+	"unregister":                 "delete-account?",
+	"deleteLocalAccountData":     "ignore-registered?",
+	"removeDevice":               "device-id:d",
+	"updateDevice":               "device-id:d device-name:n",
 	"block":                      "group-id:g+",
 	"unblock":                    "group-id:g+",
 	"updateConfiguration":        "read-receipts unidentified-delivery-indicators typing-indicators link-previews",
@@ -27,7 +31,7 @@ var commands = map[string]string{
 	"link":                       "name:n",
 	"register":                   "voice:v? captcha",
 	"verify":                     "",
-	"updateAccount":              "discoverable-by-number unrestricted-unidentified-sender number-sharing",
+	"updateAccount":              "device-name:n discoverable-by-number unrestricted-unidentified-sender number-sharing",
 	"updateProfile":              "name given-name family-name",
 	"updateContact":              "name given-name family-name",
 	"removeContact":              "",
@@ -128,6 +132,9 @@ func parse(args []string) (options, string, options, error) {
 		name, value, set := strings.Cut(arg, "=")
 		if cmd == "" && (name == "-vv" || name == "-vvv") {
 			name = "-v"
+		}
+		if name == "--deviceId" {
+			name = "--device-id"
 		}
 		if name == "--group" {
 			name = "--group-id"

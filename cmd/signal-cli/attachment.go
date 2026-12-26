@@ -98,8 +98,11 @@ func attachmentID(ptr *proto.AttachmentPointer) string {
 	return fmt.Sprint(ptr.GetCdnId())
 }
 
+func (acc *account) attachmentDir() string {
+	return filepath.Join(acc.dir, "attachments", fmt.Sprintf("%x", sha256.Sum256([]byte(acc.ACI()))))
+}
 func (acc *account) attachmentPath(id string) string {
-	return filepath.Join(acc.dir, "attachments", fmt.Sprintf("%x", sha256.Sum256([]byte(acc.ACI()+"\x00"+id))))
+	return filepath.Join(acc.attachmentDir(), fmt.Sprintf("%x", sha256.Sum256([]byte(acc.ACI()+"\x00"+id))))
 }
 
 func (acc *account) saveAttachment(ctx context.Context, ptr *proto.AttachmentPointer) error {

@@ -479,6 +479,8 @@ func (c *Client) Load() (loadErr error) {
 
 // Close closes the client's database connection and frees CDSI resources.
 func (c *Client) Close() error {
+	c.cdsiOnce = sync.Once{}
+	c.cdsiErr = nil
 	if c.connMgr != nil {
 		c.connMgr.Destroy()
 		c.connMgr = nil
@@ -964,6 +966,7 @@ func (c *Client) openStore() error {
 		return fmt.Errorf("open store %s: %w", dbPath, err)
 	}
 	c.store = s
+	c.dbPath = dbPath
 	return nil
 }
 

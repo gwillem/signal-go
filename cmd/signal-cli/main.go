@@ -46,7 +46,9 @@ func (r result) write(w io.Writer, asJSON bool) error {
 type account struct {
 	dir string
 	*client.Client
-	mu sync.Mutex
+	mu        sync.Mutex
+	receivers int
+	deleted   bool
 }
 type app struct {
 	dir, id, trust string
@@ -267,8 +269,39 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 	}
 	acc.mu.Lock()
 	defer acc.mu.Unlock()
+	if acc.deleted {
+		return result{}, errors.New("account was deleted")
+	}
 	c := acc.Client
 	switch cmd {
+	case "updateDevice", "removeDevice":
+		device, err := p.integer("device-id", 0)
+		if err != nil || device < 1 || device > 127 {
+			return result{}, errors.New("valid device ID required")
+		}
+		if cmd == "removeDevice" {
+			return empty(), c.RemoveDevice(ctx, int(device))
+		}
+		return empty(), c.UpdateDevice(ctx, int(device), p.get("device-name"))
+	case "unregister":
+		return empty(), c.Unregister(ctx, p.yes("delete-account"))
+	case "deleteLocalAccountData":
+		if acc.receivers > 0 {
+			return result{}, errors.New("stop receiving before deleting local account data")
+		}
+		if err := c.DeleteLocalAccountData(p.yes("ignore-registered")); err != nil {
+			return result{}, err
+		}
+		acc.deleted = true
+		a.mu.Lock()
+		for key, item := range a.accounts {
+			if item == acc {
+				delete(a.accounts, key)
+			}
+		}
+		a.mu.Unlock()
+		return empty(), os.RemoveAll(acc.attachmentDir())
+
 	case "block", "unblock":
 		var groups []string
 		for _, g := range p["group-id"] {
@@ -415,6 +448,14 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 	case "sendContacts":
 		return empty(), c.SendContacts(ctx)
 	case "updateAccount":
+		if p.has("device-name") {
+			if err := c.UpdateDevice(ctx, c.DeviceID(), p.get("device-name")); err != nil {
+				return result{}, err
+			}
+			if len(p) == 1 {
+				return empty(), nil
+			}
+		}
 		var s client.AccountSettings
 		var sharing *bool
 		for k, field := range map[string]**bool{"discoverable-by-number": &s.DiscoverableByPhoneNumber, "unrestricted-unidentified-sender": &s.UnrestrictedUnidentifiedAccess, "number-sharing": &sharing} {
