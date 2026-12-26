@@ -71,6 +71,7 @@ func (h *hub) subscribe(last string) ([]event, <-chan event, func()) {
 }
 
 type server struct {
+	stdio          bool
 	ctx            context.Context
 	app            *app
 	opts           options
@@ -81,92 +82,128 @@ type server struct {
 	interval       time.Duration
 	events         hub
 	mu             sync.Mutex
-	refs           int
-	stop           context.CancelFunc
-	workers        sync.WaitGroup
+	allReceivers   int
+	workers        map[string]*receiveWorker
 	linkMu         sync.Mutex
 	links          map[string]*pendingLink
 	linkWorkers    sync.WaitGroup
 }
 
-func (s *server) acquire() {
+type receiveWorker struct {
+	refs   int
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// acquire shares a single receiver per account. Empty scope denotes all
+// accounts, including accounts linked while an automatic subscription is active.
+func (s *server) acquire(scope string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.refs++
-	if s.refs != 1 {
-		return
-	}
-	ctx, cancel := context.WithCancel(s.ctx)
-	s.stop = cancel
-	ids := []string{s.app.id}
-	if s.app.id == "" {
-		ids = nil
-		accounts, err := client.ListAccounts(s.app.dir)
+	if scope != "" {
+		acc, err := s.app.open(scope)
 		if err != nil {
-			fmt.Fprintln(s.stderr, err)
-			return
+			return "", err
 		}
-		for _, acc := range accounts {
-			ids = append(ids, acc.ACI)
+		id := identifier(acc.Number(), acc.ACI())
+		if err := s.startReceiver(id, acc); err != nil {
+			return "", err
+		}
+		s.workers[id].refs++
+		return id, nil
+	}
+	accounts, err := client.ListAccounts(s.app.dir)
+	if err != nil {
+		return "", err
+	}
+	s.allReceivers++
+	for _, info := range accounts {
+		if err := s.startAccount(info.ACI); err != nil {
+			fmt.Fprintln(s.stderr, err)
 		}
 	}
-	for _, id := range ids {
-		acc, err := s.app.open(id)
-		if err != nil {
-			fmt.Fprintln(s.stderr, err)
-			continue
-		}
-		acc.mu.Lock()
-		if acc.deleted {
-			acc.mu.Unlock()
-			continue
-		}
-		acc.receivers++
+	return "", nil
+}
+
+// Caller holds s.mu.
+func (s *server) startAccount(aci string) error {
+	acc, err := s.app.open(aci)
+	if err != nil {
+		return err
+	}
+	return s.startReceiver(identifier(acc.Number(), acc.ACI()), acc)
+}
+
+func (s *server) startReceiver(id string, acc *account) error {
+	if s.workers[id] != nil {
+		return nil
+	}
+	acc.mu.Lock()
+	if acc.deleted {
 		acc.mu.Unlock()
-		s.workers.Go(func() {
-			defer func() { acc.mu.Lock(); acc.receivers--; acc.mu.Unlock() }()
-			for ctx.Err() == nil {
-				for m, err := range acc.ReceiveEvents(ctx) {
-					if ctx.Err() != nil {
-						return
-					}
-					if err != nil {
-						fmt.Fprintln(s.stderr, err)
-						continue
-					}
-					r, err := processEvent(ctx, acc, s.opts, m)
-					if err != nil {
-						fmt.Fprintln(s.stderr, err)
-					}
-					if r.value == nil {
-						continue
-					}
-					s.events.publish(r.value.(object))
-					if s.output != nil {
-						s.outMu.Lock()
-						err = r.write(s.output, s.json)
-						s.outMu.Unlock()
-						if err != nil {
-							fmt.Fprintln(s.stderr, err)
-						}
-					}
-				}
-				select {
-				case <-ctx.Done():
+		return errors.New("account was deleted")
+	}
+	acc.receivers++
+	acc.mu.Unlock()
+	ctx, cancel := context.WithCancel(s.ctx)
+	if s.workers == nil {
+		s.workers = make(map[string]*receiveWorker)
+	}
+	worker := &receiveWorker{cancel: cancel, done: make(chan struct{})}
+	s.workers[id] = worker
+	go func() {
+		defer close(worker.done)
+		defer func() { acc.mu.Lock(); acc.receivers--; acc.mu.Unlock() }()
+		for ctx.Err() == nil {
+			for m, err := range acc.ReceiveEvents(ctx) {
+				if ctx.Err() != nil {
 					return
-				case <-time.After(time.Second):
+				}
+				if err != nil {
+					fmt.Fprintln(s.stderr, err)
+					continue
+				}
+				r, err := processEvent(ctx, acc, s.opts, m)
+				if err != nil {
+					fmt.Fprintln(s.stderr, err)
+				}
+				if r.value == nil {
+					continue
+				}
+				s.events.publish(r.value.(object))
+				if s.output != nil {
+					s.outMu.Lock()
+					err = r.write(s.output, s.json)
+					s.outMu.Unlock()
+					if err != nil {
+						fmt.Fprintln(s.stderr, err)
+					}
 				}
 			}
-		})
-	}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+		}
+	}()
+	return nil
 }
-func (s *server) release() {
+
+func (s *server) release(scope string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.refs--
-	if s.refs == 0 {
-		s.stop()
-		s.workers.Wait()
+	if scope == "" {
+		s.allReceivers--
+	} else {
+		s.workers[scope].refs--
+	}
+	for id, w := range s.workers {
+		if w.refs == 0 && s.allReceivers == 0 {
+			w.cancel()
+			<-w.done
+			delete(s.workers, id)
+		}
 	}
 }
 
@@ -226,6 +263,15 @@ func (s *server) link(ctx context.Context, method string, params object) (object
 		s.linkMu.Lock()
 		delete(s.links, key)
 		s.linkMu.Unlock()
+		if err == nil {
+			s.mu.Lock()
+			if s.allReceivers > 0 {
+				if e := s.startAccount(c.ACI()); e != nil {
+					fmt.Fprintln(s.stderr, e)
+				}
+			}
+			s.mu.Unlock()
+		}
 		pending.done <- linkResult{object{"number": nullable(c.Number()), "aci": c.ACI()}, err}
 	})
 	select {
@@ -247,13 +293,16 @@ func (s *server) stream(ctx context.Context, in io.Reader, out io.Writer) error 
 	peer := &rpcPeer{server: s, subscriptions: map[int]string{}}
 	_, events, unsub := s.events.subscribe("")
 	defer unsub()
-	if s.mode == "on-connection" {
-		s.acquire()
-		defer s.release()
+	if s.mode == "on-connection" || (s.mode == "on-start" && s.stdio) {
+		scope, err := s.acquire(s.app.id)
+		if err != nil {
+			return err
+		}
+		defer s.release(scope)
 	}
 	defer func() {
-		for range peer.subscriptions {
-			s.release()
+		for _, scope := range peer.subscriptions {
+			s.release(scope)
 		}
 	}()
 	lines := make(chan []byte)
@@ -337,8 +386,12 @@ func (s *server) sse(w http.ResponseWriter, r *http.Request) {
 	replay, ch, unsub := s.events.subscribe(r.Header.Get("Last-Event-ID"))
 	defer unsub()
 	if s.mode == "on-connection" {
-		s.acquire()
-		defer s.release()
+		scope, err := s.acquire(s.app.id)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		defer s.release(scope)
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -401,9 +454,13 @@ func (a *app) serve(ctx context.Context, cmd string, p options, in io.Reader, ou
 		s.output = out
 	}
 	defer func() { cancel(); s.linkWorkers.Wait() }()
-	if s.mode == "on-start" {
-		s.acquire()
-		defer s.release()
+	s.stdio = cmd == "jsonRpc"
+	if s.mode == "on-start" && !s.stdio {
+		scope, err := s.acquire(s.app.id)
+		if err != nil {
+			return err
+		}
+		defer s.release(scope)
 	}
 	if cmd == "jsonRpc" {
 		return s.stream(ctx, in, out)

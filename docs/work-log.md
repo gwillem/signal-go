@@ -88,3 +88,8 @@
 - Checked LinkDeviceApi, AccountApiV2 and libsignal's chat listener lifecycle. Added authenticated chat operations for updateDevice, removeDevice, unregister and explicit account deletion. Management connections release received messages without acknowledging them.
 - Added local deletion with registered-account and active-receiver guards. Account attachments now live in separate per-account directories for cleanup. Added tests using temporary stores and invalid device IDs. Native and vet suites passed.
 - Successfully set and retrieved the label on a Go secondary with libsignal chat. Destructive server operations were not exercised on live accounts.
+
+## 2026-12-26 · Daemon subscription lifecycle
+
+- Manual subscriptions now start a receiver only for the requested account. Number and ACI selectors share one connection. Automatic subscriptions include newly linked accounts and stdio registers for events before opening the receiver.
+- Added a no-network test for selector aliases and cancellation. The native race suite passed.

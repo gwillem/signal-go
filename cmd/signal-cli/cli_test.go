@@ -353,3 +353,26 @@ func TestDeviceIDValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestManualAccountScope(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // Exercise worker ownership without opening a network connection.
+	s := server{ctx: ctx, app: &app{dir: testDir(t)}, mode: "manual", stderr: io.Discard}
+	defer s.app.close()
+	peer := rpcPeer{server: &s, subscriptions: map[int]string{}}
+	for _, selector := range []string{testACI, "+12025550123"} {
+		resp := peer.call(ctx, object{"jsonrpc": "2.0", "id": "req", "method": "subscribeReceive", "params": object{"account": selector}})
+		if resp["error"] != nil {
+			t.Fatal(resp)
+		}
+	}
+	if len(s.workers) != 1 || s.allReceivers != 0 || peer.subscriptions[0] != peer.subscriptions[1] || peer.subscriptions[0] != "+12025550123" {
+		t.Fatal("mismatched subscription scope")
+	}
+	for i := range 2 {
+		resp := peer.call(ctx, object{"jsonrpc": "2.0", "id": "req", "method": "unsubscribeReceive", "params": object{"subscription": i}})
+		if resp["error"] != nil || len(s.workers) != 1-i {
+			t.Fatal(resp)
+		}
+	}
+}

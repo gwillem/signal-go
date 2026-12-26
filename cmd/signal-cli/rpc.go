@@ -156,18 +156,21 @@ func (peer *rpcPeer) call(ctx context.Context, input any) (response object) {
 		if peer.subscriptions == nil || s.mode != "manual" {
 			return rpcError(id, -1, "Manual stream required")
 		}
+		scope, err := s.acquire(accountID)
+		if err != nil {
+			return rpcError(id, -1, err.Error())
+		}
 		sub := peer.next
 		peer.next++
-		peer.subscriptions[sub] = accountID
-		s.acquire()
+		peer.subscriptions[sub] = scope
 		return success(sub)
 	case "unsubscribeReceive":
 		n, err := strconv.Atoi(fmt.Sprint(params["subscription"]))
 		if _, ok := peer.subscriptions[n]; !ok || err != nil {
 			return rpcError(id, -1, "Unknown subscription id")
 		}
+		s.release(peer.subscriptions[n])
 		delete(peer.subscriptions, n)
-		s.release()
 		return success(object{})
 	case "startLink", "finishLink":
 		if s.app.id != "" {
