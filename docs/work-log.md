@@ -125,3 +125,8 @@
 - Checked Android ProfileApi, profile cipher streams, CdnApi multipart uploads, DeviceContactsReader and GroupsV2Operations. Profile patches preserve omitted encrypted fields, payment address and visible badges. Added about, emoji, avatar upload/removal, and contact, profile and group avatar retrieval. Group profile key updates now preserve local names and numbers.
 - Added offline tests for preserving privacy and text fields and for a signed CDN form carrying encrypted image data. Native tests passed.
 - Created a private two-account test group from the Java primary. Both Go devices discovered the group. Detailed listing returned its two members and admin. After checking both ACIs, sent a group message from Go through the multi-recipient endpoint and confirmed arrival on the peer's Go and Java devices.
+
+## 2026-12-26 · Group write primitives
+
+- The Linux ARM64 suite passed under QEMU including the avatar changes.
+- Matched Signal-Android Groups.proto, GroupsV2Operations, ProfileApi and the libsignal ClientZkGroupCipher padding setting. Added encrypted attributes, service IDs and a scoped profile credential exchange. Native tests passed, including round trips and truncated response rejection.
