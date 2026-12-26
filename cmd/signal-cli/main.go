@@ -269,6 +269,29 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 	defer acc.mu.Unlock()
 	c := acc.Client
 	switch cmd {
+	case "block", "unblock":
+		var groups []string
+		for _, g := range p["group-id"] {
+			id, err := groupHex(g)
+			if err != nil {
+				return result{}, err
+			}
+			groups = append(groups, id)
+		}
+		return empty(), c.SetBlocked(ctx, p["recipient"], groups, cmd == "block")
+	case "updateConfiguration":
+		var cfg client.Configuration
+		for key, ptr := range map[string]**bool{"read-receipts": &cfg.ReadReceipts, "unidentified-delivery-indicators": &cfg.UnidentifiedDeliveryIndicators, "typing-indicators": &cfg.TypingIndicators, "link-previews": &cfg.LinkPreviews} {
+			if !p.has(key) {
+				continue
+			}
+			value, err := strconv.ParseBool(p.get(key))
+			if err != nil {
+				return result{}, err
+			}
+			*ptr = &value
+		}
+		return empty(), c.UpdateConfiguration(ctx, cfg)
 	case "listIdentities":
 		ids, err := c.Identities(p.get("number"))
 		if err != nil {
@@ -306,6 +329,10 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 				return result{}, err
 			}
 		}
+		blocked, err := c.BlockList()
+		if err != nil {
+			return result{}, err
+		}
 		groups, err := c.Groups()
 		if err != nil {
 			return result{}, err
@@ -315,10 +342,14 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 			if p.has("group-id") && !slices.Contains(p["group-id"], gid) {
 				continue
 			}
-			rows = append(rows, object{"id": gid, "name": g.Name, "members": g.MemberACIs})
+			rows = append(rows, object{"id": gid, "name": g.Name, "members": g.MemberACIs, "isBlocked": blocked.Contains(g.GroupID)})
 			fmt.Fprintf(&text, "Id: %s Name: %s\n", gid, g.Name)
 		}
 	case "listContacts":
+		blocked, err := c.BlockList()
+		if err != nil {
+			return result{}, err
+		}
 		contacts, err := c.Contacts()
 		if err != nil {
 			return result{}, err
@@ -332,6 +363,7 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 			}
 			row := address(x.Number, x.ACI)
 			row["name"] = x.Name
+			row["isBlocked"] = blocked.Contains(x.ACI, x.Number)
 			rows = append(rows, row)
 			fmt.Fprintf(&text, "Number: %s Name: %s UUID: %s\n", x.Number, x.Name, x.ACI)
 		}

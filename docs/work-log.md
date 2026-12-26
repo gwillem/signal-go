@@ -77,3 +77,8 @@
 - Android now derives its storage master key from an account entropy pool. Added libsignal derivation at link time and on key sync from the primary. The pool is discarded after derivation.
 - Added sendContacts with Android-compatible binary contact records and expanded sendSyncRequest to the four supported sync request types. Received contacts and a keys response from the Java primary. Verified that the Go account gained a storage key. The Java getAttachment output also matched the Go upload byte for byte.
 - Added contact stream and key persistence tests. Native tests passed.
+
+## 2026-12-26 · Block and configuration sync
+
+- Added primary-device block, unblock and updateConfiguration commands. Store the block list independently of contact names so a missing or removed contact cannot undo a block. Merge only the configuration fields present in a sync.
+- Followed Android MessageContentProcessor and SyncMessageProcessor for filtering, added the timestamped block-list fields alongside the legacy fields, and applied randomized sync padding. Tests cover legacy and current formats, sender and group filtering, and partial settings updates. Both linked accounts now have storage keys.

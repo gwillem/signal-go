@@ -22,6 +22,7 @@ import (
 
 // mockDataStore is an in-memory implementation of receiverDataStore for testing.
 type mockDataStore struct {
+	blocked  store.BlockList
 	contacts map[string]*store.Contact
 	groups   map[string]*store.Group
 	account  *store.Account
@@ -882,3 +883,7 @@ func TestServiceID(t *testing.T) {
 }
 
 func (m *mockDataStore) SetMasterKey(key []byte) error { m.account.MasterKey = key; return nil }
+
+func (m *mockDataStore) BlockList() (store.BlockList, error)           { return m.blocked, nil }
+func (m *mockDataStore) SaveBlockList(list store.BlockList) error      { m.blocked = list; return nil }
+func (m *mockDataStore) UpdateConfiguration(store.Configuration) error { return nil }

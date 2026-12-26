@@ -301,6 +301,11 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 		}
 	}
 
+	if senderACI != r.localACI {
+		if blocked, err := r.blocked(senderACI, &contentProto); blocked || err != nil {
+			return nil, err
+		}
+	}
 	if contentProto.TypingMessage != nil || contentProto.ReceiptMessage != nil || contentProto.StoryMessage != nil {
 		msg := &Message{Sender: senderACI, Device: senderDevice, Timestamp: time.UnixMilli(int64(env.GetTimestamp())), Typing: contentProto.TypingMessage, Receipt: contentProto.ReceiptMessage, Story: contentProto.StoryMessage}
 		if contact, err := r.dataStore.GetContactByACI(senderACI); err == nil && contact != nil {
@@ -370,6 +375,12 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 			}
 		}
 
+		if cfg := sm.GetConfiguration(); cfg != nil {
+			return nil, r.dataStore.UpdateConfiguration(store.Configuration{ReadReceipts: cfg.ReadReceipts, TypingIndicators: cfg.TypingIndicators, UnidentifiedDeliveryIndicators: cfg.UnidentifiedDeliveryIndicators, LinkPreviews: cfg.LinkPreviews})
+		}
+		if blocked := sm.GetBlocked(); blocked != nil {
+			return nil, r.dataStore.SaveBlockList(parseBlockList(blocked))
+		}
 		if r.localDeviceID == 1 {
 			return nil, nil
 		}

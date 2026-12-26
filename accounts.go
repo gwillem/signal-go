@@ -218,3 +218,61 @@ func (c *Client) RequestSync(ctx context.Context) error {
 	}
 	return c.service.RequestSync(ctx)
 }
+
+// Configuration controls account-wide messaging preferences.
+type Configuration = store.Configuration
+
+func (c *Client) UpdateConfiguration(ctx context.Context, cfg Configuration) error {
+	if c.service == nil {
+		return fmt.Errorf("client: not loaded")
+	}
+	return c.service.UpdateConfiguration(ctx, cfg)
+}
+
+// BlockList returns blocked ACIs, numbers and hex group IDs.
+func (c *Client) BlockList() (store.BlockList, error) {
+	if c.store == nil {
+		return nil, fmt.Errorf("client: not loaded")
+	}
+	return c.store.BlockList()
+}
+
+// SetBlocked changes the primary account's block list and syncs it to linked devices.
+func (c *Client) SetBlocked(ctx context.Context, recipients, groups []string, blocked bool) error {
+	if c.service == nil || c.deviceID != 1 {
+		return fmt.Errorf("this command requires a primary device")
+	}
+	var ids []string
+	for _, recipient := range recipients {
+		id, err := c.resolveRecipient(ctx, recipient)
+		if err != nil {
+			return err
+		}
+		if id == c.ACI() {
+			return fmt.Errorf("cannot block self")
+		}
+		if isUUID(id) {
+			ids = append(ids, id)
+		}
+		number := c.LookupNumber(id)
+		if isE164(recipient) {
+			number = recipient
+		}
+		if number != "" {
+			ids = append(ids, number)
+		} else if !isUUID(id) {
+			return fmt.Errorf("expected a number or ACI")
+		}
+	}
+	for _, id := range groups {
+		group, err := c.store.GetGroup(id)
+		if err != nil {
+			return err
+		}
+		if group == nil {
+			return fmt.Errorf("unknown group")
+		}
+		ids = append(ids, id)
+	}
+	return c.service.SetBlocked(ctx, ids, blocked)
+}

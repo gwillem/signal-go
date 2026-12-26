@@ -754,3 +754,18 @@ func TestLinkedMasterKeySync(t *testing.T) {
 		t.Fatal("invalid entropy accepted")
 	}
 }
+
+func TestPartialConfiguration(t *testing.T) {
+	st := tempStore(t)
+	yes, no := true, false
+	if err := st.UpdateConfiguration(Configuration{ReadReceipts: &yes, TypingIndicators: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateConfiguration(Configuration{TypingIndicators: &no}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := st.Configuration()
+	if err != nil || c.ReadReceipts == nil || !*c.ReadReceipts || c.TypingIndicators == nil || *c.TypingIndicators || c.LinkPreviews != nil {
+		t.Fatal(c, err)
+	}
+}

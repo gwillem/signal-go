@@ -15,15 +15,32 @@ const receiveOpts = "ignore-attachments? ignore-stories? ignore-avatars? ignore-
 const globals = "account:a data-dir:d config:c output:o verbose:v? log-file service-environment trust-new-identities version? help:h?"
 
 var commands = map[string]string{
-	"listIdentities": "number:n", "trust": "trust-all-known-keys:a? verified-safety-number:v verified-fingerprint",
-	"getAttachment": "id recipient group-id:g",
-	"version":       "", "listAccounts": "", "listDevices": "", "link": "name:n", "register": "voice:v? captcha", "verify": "",
-	"updateAccount": "discoverable-by-number unrestricted-unidentified-sender number-sharing",
-	"updateProfile": "name given-name family-name", "updateContact": "name given-name family-name", "removeContact": "",
-	"listContacts": "name detailed? all-recipients:a?", "listGroups": "group-id:g+ detailed:d?", "getUserStatus": "username:u+", "submitRateLimitChallenge": "challenge captcha", "sendSyncRequest": "", "sendContacts": "",
-	"send":         targets + " username:u+ attachment:a+ view-once? message:m message-from-stdin? mention+ text-style+ quote-mention+ quote-text-style+ timestamp edit-timestamp no-urgent? quote-timestamp quote-author quote-message preview-url preview-title preview-description",
-	"sendReaction": targets + " emoji:e target-author:a target-timestamp:t remove:r?",
-	"sendTyping":   "group-id:g stop:s?", "sendReceipt": "target-timestamp:t+ type",
+	"block":                      "group-id:g+",
+	"unblock":                    "group-id:g+",
+	"updateConfiguration":        "read-receipts unidentified-delivery-indicators typing-indicators link-previews",
+	"listIdentities":             "number:n",
+	"trust":                      "trust-all-known-keys:a? verified-safety-number:v verified-fingerprint",
+	"getAttachment":              "id recipient group-id:g",
+	"version":                    "",
+	"listAccounts":               "",
+	"listDevices":                "",
+	"link":                       "name:n",
+	"register":                   "voice:v? captcha",
+	"verify":                     "",
+	"updateAccount":              "discoverable-by-number unrestricted-unidentified-sender number-sharing",
+	"updateProfile":              "name given-name family-name",
+	"updateContact":              "name given-name family-name",
+	"removeContact":              "",
+	"listContacts":               "name detailed? all-recipients:a?",
+	"listGroups":                 "group-id:g+ detailed:d?",
+	"getUserStatus":              "username:u+",
+	"submitRateLimitChallenge":   "challenge captcha",
+	"sendSyncRequest":            "",
+	"sendContacts":               "",
+	"send":                       targets + " username:u+ attachment:a+ view-once? message:m message-from-stdin? mention+ text-style+ quote-mention+ quote-text-style+ timestamp edit-timestamp no-urgent? quote-timestamp quote-author quote-message preview-url preview-title preview-description",
+	"sendReaction":               targets + " emoji:e target-author:a target-timestamp:t remove:r?",
+	"sendTyping":                 "group-id:g stop:s?",
+	"sendReceipt":                "target-timestamp:t+ type",
 	"remoteDelete":               "group-id:g+ target-timestamp:t",
 	"sendPollCreate":             targets + " question:q option:o+ no-multi?",
 	"sendPollVote":               targets + " poll-author poll-timestamp option:o+ vote-count",
@@ -31,10 +48,11 @@ var commands = map[string]string{
 	"sendPinMessage":             targets + " target-author:a target-timestamp:t pin-duration:d",
 	"sendUnpinMessage":           targets + " target-author:a target-timestamp:t",
 	"sendAdminDelete":            "group-id:g target-author:a target-timestamp:t",
-	"sendMessageRequestResponse": "group-id:g type", "sendPaymentNotification": "receipt note",
-	"receive": receiveOpts + " timeout:t max-messages",
-	"daemon":  receiveOpts + " socket* tcp* http* receive-mode no-receive-stdout? sse-keepalive-interval",
-	"jsonRpc": receiveOpts + " receive-mode",
+	"sendMessageRequestResponse": "group-id:g type",
+	"sendPaymentNotification":    "receipt note",
+	"receive":                    receiveOpts + " timeout:t max-messages",
+	"daemon":                     receiveOpts + " socket* tcp* http* receive-mode no-receive-stdout? sse-keepalive-interval",
+	"jsonRpc":                    receiveOpts + " receive-mode",
 }
 
 type options map[string][]string
@@ -111,6 +129,9 @@ func parse(args []string) (options, string, options, error) {
 		if cmd == "" && (name == "-vv" || name == "-vvv") {
 			name = "-v"
 		}
+		if name == "--group" {
+			name = "--group-id"
+		}
 		def, ok := specs[name]
 		if !ok {
 			return nil, "", nil, fmt.Errorf("unknown option %s", name)
@@ -158,7 +179,8 @@ func parse(args []string) (options, string, options, error) {
 func validateArgs(cmd string, p options) error {
 	n := len(p["recipient"])
 	switch cmd {
-	case "trust", "verify", "updateContact", "removeContact", "sendReceipt", "sendPaymentNotification":
+	case "trust", "verify", "updateContact", "removeContact", "sendReceipt",
+		"sendPaymentNotification":
 		if n != 1 {
 			return fmt.Errorf("%s needs exactly one argument", cmd)
 		}
@@ -171,7 +193,8 @@ func validateArgs(cmd string, p options) error {
 		if n == 0 && !p.has("username") {
 			return fmt.Errorf("specify recipients")
 		}
-	case "send", "remoteDelete", "sendReaction", "sendTyping", "sendPollCreate", "sendPollVote", "sendPollTerminate", "sendPinMessage", "sendUnpinMessage", "sendAdminDelete", "sendMessageRequestResponse":
+	case "block", "unblock", "send", "remoteDelete", "sendReaction", "sendTyping", "sendPollCreate", "sendPollVote", "sendPollTerminate", "sendPinMessage", "sendUnpinMessage", "sendAdminDelete",
+		"sendMessageRequestResponse":
 		if n == 0 && !p.has("username") && !p.has("group-id") && !p.yes("note-to-self") {
 			return fmt.Errorf("missing recipient or group")
 		}
