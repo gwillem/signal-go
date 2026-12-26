@@ -22,6 +22,7 @@ import (
 // It owns the transport, store, and authentication credentials.
 type Service struct {
 	numberChanged  func(string)
+	ignoreAvatars  bool
 	receiveStories bool
 	transport      *Transport
 	store          *store.Store
@@ -41,6 +42,7 @@ type Service struct {
 type ServiceConfig struct {
 	NumberChanged  func(string)
 	ReceiveStories bool
+	IgnoreAvatars  bool
 	APIURL         string
 	WSURL          string
 	TLSConfig      *tls.Config
@@ -56,16 +58,16 @@ type ServiceConfig struct {
 func NewService(cfg ServiceConfig) *Service {
 	s := &Service{
 		numberChanged:  cfg.NumberChanged,
-		receiveStories: cfg.ReceiveStories,
-		transport:      NewTransport(cfg.APIURL, cfg.TLSConfig, cfg.Logger),
-		store:          cfg.Store,
-		auth:           cfg.Auth,
-		localACI:       cfg.LocalACI,
-		localDeviceID:  cfg.LocalDeviceID,
-		wsURL:          cfg.WSURL,
-		tlsConfig:      cfg.TLSConfig,
-		logger:         cfg.Logger,
-		debugDir:       cfg.DebugDir,
+		receiveStories: cfg.ReceiveStories, ignoreAvatars: cfg.IgnoreAvatars,
+		transport:     NewTransport(cfg.APIURL, cfg.TLSConfig, cfg.Logger),
+		store:         cfg.Store,
+		auth:          cfg.Auth,
+		localACI:      cfg.LocalACI,
+		localDeviceID: cfg.LocalDeviceID,
+		wsURL:         cfg.WSURL,
+		tlsConfig:     cfg.TLSConfig,
+		logger:        cfg.Logger,
+		debugDir:      cfg.DebugDir,
 	}
 	s.sender = &Sender{
 		dataStore:     cfg.Store,

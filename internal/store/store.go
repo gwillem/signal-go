@@ -168,6 +168,11 @@ func runMigrations(db *sql.DB) error {
 			return fmt.Errorf("identity migration: %w", err)
 		}
 	}
+	for _, column := range []string{"family_name TEXT NOT NULL DEFAULT ''", "nick_given TEXT NOT NULL DEFAULT ''", "nick_family TEXT NOT NULL DEFAULT ''", "note TEXT NOT NULL DEFAULT ''", "hidden INTEGER NOT NULL DEFAULT 0", "expire_timer INTEGER NOT NULL DEFAULT 0", "expire_version INTEGER NOT NULL DEFAULT 0"} {
+		if _, err := db.Exec("ALTER TABLE contact ADD COLUMN " + column); err != nil && !isColumnExistsError(err) {
+			return fmt.Errorf("contact migration: %w", err)
+		}
+	}
 	if _, err := db.Exec("ALTER TABLE contact ADD COLUMN avatar BLOB"); err != nil && !isColumnExistsError(err) {
 		return fmt.Errorf("contact avatar migration: %w", err)
 	}

@@ -25,6 +25,7 @@ import (
 // enrichment, and retry receipts. It is created by Service.ReceiveMessages and
 // operates against interfaces to enable testing with mocks.
 type Receiver struct {
+	ignoreAvatars     bool
 	applyNumberChange func(*proto.SyncMessage_PniChangeNumber, string) error
 	dataStore         receiverDataStore
 	cryptoStore       cryptoStore
@@ -92,7 +93,7 @@ func (s *Service) ReceiveMessages(ctx context.Context) iter.Seq2[Message, error]
 		defer conn.Close()
 		logf(s.logger, "connected, waiting for messages")
 
-		r := &Receiver{
+		r := &Receiver{ignoreAvatars: s.ignoreAvatars,
 			applyNumberChange: s.applyNumberChange,
 			dataStore:         s.store,
 			cryptoStore:       s.store,
@@ -323,6 +324,9 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 		return msg, nil
 	}
 	if dm := dataMessage(&contentProto); dm != nil {
+		if err := r.updateTimer(senderACI, dm); err != nil {
+			return nil, err
+		}
 		// Store sender's profile key if provided (needed for sealed sender replies).
 		if len(dm.ProfileKey) == 32 {
 			if err := r.saveContactProfileKey(senderACI, dm.ProfileKey); err != nil {
@@ -379,6 +383,9 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 			}
 			if dm != nil {
 				recipient := serviceID(sent.DestinationServiceIdBinary, sent.GetDestinationServiceId())
+				if err := r.updateTimer(recipient, dm); err != nil {
+					return nil, err
+				}
 				msg := &Message{
 					Sender:    senderACI,
 					Device:    senderDevice,
@@ -720,11 +727,16 @@ func (r *Receiver) handleContactSync(ctx context.Context, contacts *proto.SyncMe
 		if aci == "" {
 			continue
 		}
+		if r.ignoreAvatars {
+			cd.image = nil
+		}
 		storeContacts = append(storeContacts, &store.Contact{
-			ACI:    aci,
-			Number: cd.GetNumber(),
-			Avatar: cd.image,
-			Name:   cd.GetName(),
+			ACI:           aci,
+			Number:        cd.GetNumber(),
+			Avatar:        cd.image,
+			Name:          cd.GetName(),
+			Expiration:    cd.GetExpireTimer(),
+			ExpireVersion: cd.GetExpireTimerVersion(),
 		})
 	}
 
@@ -985,4 +997,14 @@ func buildWebSocketHeaders(auth BasicAuth) http.Header {
 	h.Set("X-Signal-Agent", "signal-go")
 	h.Set("X-Signal-Receive-Stories", "false")
 	return h
+}
+
+func (r *Receiver) updateTimer(id string, dm *proto.DataMessage) error {
+	if id == "" || dm.GroupV2 != nil || dm.ExpireTimer == nil || dm.ExpireTimerVersion == nil {
+		return nil
+	}
+	if dm.GetExpireTimer() == 0 && dm.GetFlags()&uint32(proto.DataMessage_EXPIRATION_TIMER_UPDATE) == 0 {
+		return nil
+	}
+	return r.dataStore.SaveContactTimer(id, dm.GetExpireTimer(), dm.GetExpireTimerVersion())
 }

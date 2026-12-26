@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"fmt"
+	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/gwillem/signal-go/internal/store"
@@ -95,11 +96,21 @@ func padSync(sync *proto.SyncMessage) {
 func contactStream(rows []store.Contact) ([]byte, error) {
 	var stream []byte
 	for _, row := range rows {
+		if row.Hidden {
+			continue
+		}
 		id, err := uuid.Parse(row.ACI)
 		if err != nil {
 			continue
 		}
 		cd := &proto.ContactDetails{AciBinary: id[:]}
+		if row.ExpireVersion > 0 {
+			cd.ExpireTimer = &row.Expiration
+			cd.ExpireTimerVersion = &row.ExpireVersion
+		}
+		if len(row.Avatar) > 0 {
+			cd.Avatar = &proto.ContactDetails_Avatar{ContentType: pb.String(http.DetectContentType(row.Avatar)), Length: pb.Uint32(uint32(len(row.Avatar)))}
+		}
 		if row.Number != "" {
 			cd.Number = &row.Number
 		}
@@ -112,6 +123,7 @@ func contactStream(rows []store.Contact) ([]byte, error) {
 		}
 		stream = binary.AppendUvarint(stream, uint64(len(data)))
 		stream = append(stream, data...)
+		stream = append(stream, row.Avatar...)
 		if len(stream) > MaxAttachmentSize {
 			return nil, fmt.Errorf("contact stream too large")
 		}
@@ -120,7 +132,7 @@ func contactStream(rows []store.Contact) ([]byte, error) {
 }
 
 func (s *Service) SendContacts(ctx context.Context) error {
-	contacts, err := s.store.ListContacts()
+	contacts, err := s.store.SyncContacts()
 	if err != nil {
 		return err
 	}

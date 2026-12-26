@@ -38,6 +38,7 @@ const (
 // Client is the main entry point for interacting with Signal.
 type Client struct {
 	updatedNumber     atomic.Pointer[string]
+	ignoreAvatars     bool
 	receiveStories    bool
 	trustPolicy       string
 	provisioningURL   string
@@ -74,16 +75,16 @@ func (c *Client) initService() {
 	c.updatedNumber.Store(nil)
 	c.service = signalservice.NewService(signalservice.ServiceConfig{
 		NumberChanged:  func(n string) { c.updatedNumber.Store(&n) },
-		ReceiveStories: c.receiveStories,
-		APIURL:         c.apiURL,
-		WSURL:          c.wsURL,
-		TLSConfig:      c.tlsConfig,
-		Store:          c.store,
-		Auth:           c.auth(),
-		LocalACI:       c.aci,
-		LocalDeviceID:  c.deviceID,
-		Logger:         c.logger,
-		DebugDir:       c.debugDir,
+		ReceiveStories: c.receiveStories, IgnoreAvatars: c.ignoreAvatars,
+		APIURL:        c.apiURL,
+		WSURL:         c.wsURL,
+		TLSConfig:     c.tlsConfig,
+		Store:         c.store,
+		Auth:          c.auth(),
+		LocalACI:      c.aci,
+		LocalDeviceID: c.deviceID,
+		Logger:        c.logger,
+		DebugDir:      c.debugDir,
 	})
 }
 
@@ -1177,3 +1178,6 @@ func (lc *linkCallbacks) OnLinkURI(uri string) {
 		lc.onQR(uri)
 	}
 }
+
+// WithIgnoreAvatars leaves existing avatars unchanged during contact sync.
+func WithIgnoreAvatars(ignore bool) Option { return func(c *Client) { c.ignoreAvatars = ignore } }

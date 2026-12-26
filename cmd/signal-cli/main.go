@@ -51,6 +51,7 @@ type account struct {
 	deleted   bool
 }
 type app struct {
+	ignoreAvatars  bool
 	receiveStories bool
 	dir, id, trust string
 	logger         *log.Logger
@@ -59,7 +60,7 @@ type app struct {
 }
 
 func (a *app) newClient(extra ...client.Option) *client.Client {
-	return client.NewClient(append([]client.Option{client.WithDataDir(a.dir), client.WithReceiveStories(a.receiveStories), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust)}, extra...)...)
+	return client.NewClient(append([]client.Option{client.WithDataDir(a.dir), client.WithReceiveStories(a.receiveStories), client.WithIgnoreAvatars(a.ignoreAvatars), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust)}, extra...)...)
 }
 
 func (a *app) open(id string) (*account, error) {
@@ -77,7 +78,7 @@ func (a *app) open(id string) (*account, error) {
 		c = a.newClient()
 		err = c.Load()
 	} else {
-		c, err = client.Open(id, client.WithDataDir(a.dir), client.WithReceiveStories(a.receiveStories), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust))
+		c, err = client.Open(id, client.WithDataDir(a.dir), client.WithReceiveStories(a.receiveStories), client.WithIgnoreAvatars(a.ignoreAvatars), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust))
 	}
 	if err != nil {
 		return nil, err
@@ -135,7 +136,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	default:
 		return fail(errors.New("invalid trust policy"))
 	}
-	a := &app{receiveStories: !p.yes("ignore-stories"), trust: g.get("trust-new-identities"), dir: g.get("data-dir"), id: g.get("account")}
+	a := &app{ignoreAvatars: p.yes("ignore-avatars"), receiveStories: !p.yes("ignore-stories"), trust: g.get("trust-new-identities"), dir: g.get("data-dir"), id: g.get("account")}
 	if a.dir == "" {
 		a.dir = g.get("config")
 	}
@@ -411,7 +412,10 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 		if err != nil {
 			return result{}, err
 		}
-		contacts, err := c.Contacts()
+		if p.has("blocked") && p.get("blocked") != "true" && p.get("blocked") != "false" {
+			return result{}, errors.New("expected true or false for --blocked")
+		}
+		contacts, err := c.ContactDetails()
 		if err != nil {
 			return result{}, err
 		}
@@ -419,14 +423,35 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 			if p.has("recipient") && !slices.Contains(p["recipient"], x.Number) && !slices.Contains(p["recipient"], x.ACI) {
 				continue
 			}
-			if p.has("name") && p.get("name") != x.Name {
+			isBlocked := blocked.Contains(x.ACI, x.Number)
+			if !p.yes("all-recipients") && (x.Hidden || (x.Name == "" && x.Number == "" && x.NickGiven == "" && x.NickFamily == "" && !isBlocked)) {
+				continue
+			}
+			nick := strings.TrimSpace(x.NickGiven + " " + x.NickFamily)
+			if p.has("blocked") && p.yes("blocked") != isBlocked || p.has("name") && p.get("name") != x.Name && p.get("name") != nick {
 				continue
 			}
 			row := address(x.Number, x.ACI)
-			row["name"] = x.Name
-			row["isBlocked"] = blocked.Contains(x.ACI, x.Number)
+			row["name"], row["givenName"], row["familyName"] = x.Name, nullable(x.Given), nullable(x.Family)
+			row["nickName"], row["nickGivenName"], row["nickFamilyName"] = nullable(nick), nullable(x.NickGiven), nullable(x.NickFamily)
+			row["note"], row["isBlocked"], row["isHidden"], row["messageExpirationTime"] = nullable(x.Note), isBlocked, x.Hidden, x.Expiration
+			row["profile"], row["color"] = nil, nil
+			if p.yes("internal") {
+				mode := "UNKNOWN"
+				if x.HasProfileKey {
+					mode = "ENABLED"
+				}
+				row["internal"] = object{"unidentifiedAccessMode": mode, "capabilities": []string{}, "sharesPhoneNumber": nil, "discoverableByPhonenumber": nil}
+			}
 			rows = append(rows, row)
-			fmt.Fprintf(&text, "Number: %s Name: %s UUID: %s\n", x.Number, x.Name, x.ACI)
+			expiry := "disabled"
+			if x.Expiration != 0 {
+				expiry = fmt.Sprintf("%ds", x.Expiration)
+			}
+			fmt.Fprintf(&text, "Number: %s ACI: %s Name: %s Profile name:  Username:  Color:  Blocked: %t Message expiration: %s\n", x.Number, x.ACI, x.Name, isBlocked, expiry)
+			if p.yes("detailed") {
+				fmt.Fprintf(&text, "  Given name: %s Family name: %s Nick name: %s Note: %s Hidden: %t\n", x.Given, x.Family, nick, x.Note, x.Hidden)
+			}
 		}
 	case "submitRateLimitChallenge":
 		return empty(), c.SubmitRateLimitChallenge(ctx, p.get("challenge"), p.get("captcha"))
@@ -455,18 +480,33 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 	case "updateProfile":
 		return empty(), updateProfile(ctx, c, p)
 	case "updateContact":
-		name := p.get("given-name")
-		if name == "" {
-			name = p.get("name")
+		patch := client.ContactPatch{Given: p.optional("given-name"), Family: p.optional("family-name"), NickGiven: p.optional("nick-given-name"), NickFamily: p.optional("nick-family-name"), Note: p.optional("note")}
+		if patch.Given == nil && p.has("name") {
+			patch.Given = p.optional("name")
+			if patch.Family == nil {
+				patch.Family = new(string)
+			}
 		}
-		if name == "" {
-			return result{}, errors.New("given name required")
+		var expiry *uint32
+		if p.has("expiration") {
+			n, err := p.integer("expiration", 0)
+			if err != nil || n < 0 || n > 2147483647 {
+				return result{}, errors.New("invalid expiration")
+			}
+			v := uint32(n)
+			expiry = &v
 		}
-		if family := p.get("family-name"); family != "" {
-			name += " " + family
-		}
-		return empty(), c.UpdateContact(ctx, p.get("recipient"), name)
+		return empty(), c.PatchContact(ctx, p.get("recipient"), patch, expiry)
 	case "removeContact":
+		if p.yes("hide") && p.yes("forget") {
+			return result{}, errors.New("choose only one of --hide and --forget")
+		}
+		if p.yes("hide") {
+			return empty(), c.HideContact(p.get("recipient"))
+		}
+		if p.yes("forget") {
+			return empty(), c.ForgetContact(p.get("recipient"))
+		}
 		return empty(), c.RemoveContact(p.get("recipient"))
 	case "sendSyncRequest":
 		return empty(), c.RequestSync(ctx)

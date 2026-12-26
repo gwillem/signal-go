@@ -32,7 +32,7 @@ func setStoryRecipients(sent *proto.SyncMessage_Sent, targets []string, distribu
 func eligibleStoryContacts(self string, local []store.Contact, blocked store.BlockList, records []*proto.ContactRecord) []string {
 	contacts := map[string]store.Contact{}
 	for _, c := range local {
-		if c.ACI != "" && c.ACI != self && !blocked.Contains(c.ACI, c.Number) {
+		if !c.Hidden && c.ACI != "" && c.ACI != self && !blocked.Contains(c.ACI, c.Number) {
 			contacts[c.ACI] = c
 		}
 	}

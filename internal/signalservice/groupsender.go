@@ -141,6 +141,9 @@ func (gs *GroupSender) sendGroupContent(ctx context.Context, groupID string, con
 		return fmt.Errorf("missing account")
 	}
 	if dm != nil {
+		if dm.ExpireTimer == nil {
+			dm.ExpireTimer = pb.Uint32(group.Expiration)
+		}
 		prepareData(dm, timestamp, acct.ProfileKey)
 		dm.GroupV2 = groupContext
 	} else if typing := content.TypingMessage; typing != nil {

@@ -200,3 +200,30 @@ func TestSyncPreservesProfileKey(t *testing.T) {
 		t.Fatal("contact sync lost existing data", err)
 	}
 }
+
+func TestContactTimerAndForget(t *testing.T) {
+	s := testStore(t)
+	for _, v := range []uint32{3, 1, 0} {
+		if err := s.SaveContactTimer("someone", v*60, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SaveContacts([]*Contact{{ACI: "someone", Number: "+1", ExpireVersion: 2, Expiration: 120, Avatar: []byte("pic")}}); err != nil {
+		t.Fatal(err)
+	}
+	if seconds, version, err := s.ContactTimer("someone"); err != nil || seconds != 180 || version != 3 {
+		t.Fatal(seconds, version, err)
+	}
+	if rows, err := s.SyncContacts(); err != nil || len(rows) != 1 || string(rows[0].Avatar) != "pic" {
+		t.Fatal(rows, err)
+	}
+	if _, err := s.saveIdentity("someone", []byte("key")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ForgetContact("+1"); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := s.Identities("someone"); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+}

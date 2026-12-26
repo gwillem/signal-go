@@ -376,3 +376,26 @@ func TestManualAccountScope(t *testing.T) {
 		}
 	}
 }
+
+func TestContactPatch(t *testing.T) {
+	dir := testDir(t)
+	invoke(t, dir, "", "updateContact", testACI, "--given-name", "Mary Jane", "--family-name", "Smith", "--nick-given-name", "MJ", "--note", "hidden")
+	invoke(t, dir, "", "updateContact", testACI, "--family-name", "Jones", "--note", "")
+	list := func(extra ...string) string {
+		return invoke(t, dir, "", append([]string{"-o", "json", "listContacts"}, extra...)...)
+	}
+	if got := list("--internal", "--blocked", "false"); !strings.Contains(got, "Mary Jane Jones") || !strings.Contains(got, `"nickName":"MJ"`) || !strings.Contains(got, `"note":null`) || !strings.Contains(got, `"internal":`) {
+		t.Fatal(got)
+	}
+	invoke(t, dir, "", "removeContact", testACI, "--hide")
+	if got := list(); got != "[]\n" {
+		t.Fatal(got)
+	}
+	if got := list("-a"); !strings.Contains(got, `"isHidden":true`) {
+		t.Fatal(got)
+	}
+	invoke(t, dir, "", "removeContact", testACI, "--forget")
+	if got := list("-a"); got != "[]\n" {
+		t.Fatal(got)
+	}
+}

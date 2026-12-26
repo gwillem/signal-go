@@ -147,6 +147,11 @@ func processEvent(ctx context.Context, acc *account, p options, m client.Message
 		return result{}, nil
 	}
 	var warnings []error
+	if file := m.Data.GetSticker().GetData(); file != nil && !p.yes("ignore-stickers") && !m.Data.GetIsViewOnce() {
+		if err := acc.saveAttachment(ctx, file); err != nil {
+			warnings = append(warnings, err)
+		}
+	}
 	if !p.yes("ignore-attachments") && !m.Data.GetIsViewOnce() {
 		files := append([]*proto.AttachmentPointer(nil), m.Data.GetAttachments()...)
 		for _, q := range m.Data.GetQuote().GetAttachments() {

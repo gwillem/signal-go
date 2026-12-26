@@ -176,3 +176,8 @@
 
 - Compared the Java send command classes, ManagerImpl and Android message builder and protobuf. Added username targets, story contexts, quote group IDs, attachments and thumbnails, preview images, dimensions, BlurHash, voice notes, local end-session behavior and group urgency. RPC image inputs are restricted to data URIs.
 - Native suite passed including media metadata parsing, story and quote serialization, URI checks and end-session parsing. The number-change suite passed with vet.
+
+## 2026-12-26 · Contacts and conversation timers
+
+- Compared Android RecipientTable and DataMessageProcessor with Java contact commands. Persist partial name and nickname edits, notes, hidden state and timer versions. Added filtering, local forgetting, contact avatar sync and receive switches for avatars and sticker downloads.
+- Native suite passed. Tests cover clearing a note, preserving multi-word given names, hiding and forgetting records, discarding stale timers and removing trust. Internal contact metadata is limited to locally available state.

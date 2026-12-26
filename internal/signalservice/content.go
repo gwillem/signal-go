@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gwillem/signal-go/internal/libsignal"
@@ -67,6 +68,16 @@ func (s *Service) SendContent(ctx context.Context, target string, group bool, co
 		typing.Timestamp = &timestamp
 	}
 	if dm := dataMessage(msg); dm != nil {
+		if dm.ExpireTimer == nil && s.store != nil {
+			secs, version, err := s.store.ContactTimer(target)
+			if err != nil {
+				return err
+			}
+			if version > 0 {
+				dm.ExpireTimer = &secs
+				dm.ExpireTimerVersion = &version
+			}
+		}
 		if err := snd.prepareMessage(msg, timestamp); err != nil {
 			return err
 		}
@@ -159,4 +170,22 @@ func (snd *Sender) syncDirect(ctx context.Context, target string, content *proto
 	sender.implicit = true
 	sender.needsSync = nil
 	return sender.sendEncryptedMessageWithTimestamp(ctx, snd.localACI, raw, timestamp)
+}
+
+// UpdateExpiration changes the direct conversation's timer. A recipient can
+// discard a late update by comparing the monotonically increasing version.
+func (s *Service) UpdateExpiration(ctx context.Context, id string, seconds uint32) error {
+	_, version, err := s.store.ContactTimer(id)
+	if err != nil {
+		return err
+	}
+	version = max(1, version) + 1
+	if version == 0 {
+		return fmt.Errorf("expiration version exhausted")
+	}
+	dm := &proto.DataMessage{Flags: pb.Uint32(uint32(proto.DataMessage_EXPIRATION_TIMER_UPDATE)), ExpireTimer: &seconds, ExpireTimerVersion: &version}
+	if err = s.SendContent(ctx, id, false, &proto.Content{DataMessage: dm}, uint64(time.Now().UnixMilli()), false, false); err != nil {
+		return err
+	}
+	return s.store.SaveContactTimer(id, seconds, version)
 }

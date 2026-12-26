@@ -395,3 +395,57 @@ func (c *Client) EndSession(ctx context.Context, recipient string) error {
 	}
 	return c.store.EndSessions(id)
 }
+
+type ContactPatch = store.ContactPatch
+type ContactDetails struct {
+	ContactInfo
+	Given, Family, NickGiven, NickFamily, Note string
+	HasProfileKey                              bool
+	Hidden                                     bool
+	Expiration                                 uint32
+}
+
+func (c *Client) ContactDetails() ([]ContactDetails, error) {
+	if c.store == nil {
+		return nil, fmt.Errorf("client: not loaded")
+	}
+	rows, err := c.store.ListContacts()
+	if err != nil {
+		return nil, err
+	}
+	result := make([]ContactDetails, 0, len(rows))
+	for _, r := range rows {
+		result = append(result, ContactDetails{ContactInfo: ContactInfo{ACI: r.ACI, Name: r.Name, Number: r.Number}, Given: r.Given, Family: r.Family, HasProfileKey: r.HasProfileKey, NickGiven: r.NickGiven, NickFamily: r.NickFamily, Note: r.Note, Hidden: r.Hidden, Expiration: r.Expiration})
+	}
+	return result, nil
+}
+
+func (c *Client) PatchContact(ctx context.Context, recipient string, p ContactPatch, expiration *uint32) error {
+	if c.service == nil {
+		return fmt.Errorf("client: not loaded")
+	}
+	id, err := c.resolveRecipient(ctx, recipient)
+	if err != nil {
+		return err
+	}
+	if expiration != nil {
+		if err = c.service.UpdateExpiration(ctx, id, *expiration); err != nil {
+			return err
+		}
+	}
+	return c.store.PatchContact(id, p)
+}
+
+func (c *Client) HideContact(id string) error {
+	if c.store == nil {
+		return fmt.Errorf("client: not loaded")
+	}
+	return c.store.HideContact(id)
+}
+
+func (c *Client) ForgetContact(id string) error {
+	if c.store == nil {
+		return fmt.Errorf("client: not loaded")
+	}
+	return c.store.ForgetContact(id)
+}

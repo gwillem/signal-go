@@ -889,3 +889,5 @@ func (m *mockDataStore) SaveBlockList(list store.BlockList) error      { m.block
 func (m *mockDataStore) UpdateConfiguration(store.Configuration) error { return nil }
 
 func (m *mockDataStore) SaveStickerPack(store.StickerPack) error { return nil }
+
+func (m *mockDataStore) SaveContactTimer(string, uint32, uint32) error { return nil }
