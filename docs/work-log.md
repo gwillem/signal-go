@@ -109,3 +109,8 @@
 
 - Added a manual, read-only signal-go workflow that builds from source on macos-15, ubuntu-24.04 and ubuntu-24.04-arm. Each job tests its own archive, smoke-tests the CLI and packages both with source IDs and checksums. This is independent of the sibling release workflow.
 - actionlint passed. The workflows remain local and have not run on GitHub.
+
+## 2026-12-26 · Scheduled upstream checks
+
+- Added local GitHub Actions automation to libsignal-bin. It resolves stable tags and annotated commits, suppresses duplicate scheduled proposals, builds and tests the Go consumer on all three runners, and proposes a lock change. Failed checks lead to a draft with the exact source revisions and workflow logs. Publication remains manual.
+- The live read-only check returned v0.110.0 with the matching commit and no update. Unit tests, actionlint, workflow shell parsing and a dry run of the schedule, duplicate and draft branches using mocked Git and GitHub writes passed. No remote writes were made.

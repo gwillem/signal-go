@@ -8,6 +8,18 @@ Check git status in both repos and the submodule. Preserve unrelated work.
 Clone a missing sibling from https://github.com/gwillem/libsignal-bin.git.
 Keep changes local unless the user authorizes publication.
 
+## Review an automated proposal
+
+If starting from a libsignal-bin update PR, inspect its exact tag, upstream
+commit, tested signal-go SHA and linked workflow run. Look at the first
+failure on each affected platform. Distinguish toolchain failures from ABI
+changes. Reproduce the failing target locally or on the hosted workflow.
+When porting bindings, use the PR's revision even if another tag appeared.
+A scheduled check only proposes the bin lock. Update the signal-go pin and
+Makefile in a separate commit. After a port lands, rerun the manual update
+check to test that new signal-go main revision. Never mark a draft ready,
+merge or publish without authorization.
+
 ## Resolve one source revision
 
 Use an explicitly requested tag or the latest stable GitHub release. Compare
@@ -16,6 +28,7 @@ Check that the tag is a release version before using it as a ref.
 
 ```bash
 tag=$(curl -fsSL https://api.github.com/repos/signalapp/libsignal/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')
+[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
 git submodule update --init build/libsignal
 git -C build/libsignal fetch origin "refs/tags/$tag:refs/tags/$tag"
 git -C build/libsignal checkout --detach "$tag"
