@@ -181,9 +181,33 @@ func (snd *Sender) encryptAndSendWithTimestamp(ctx context.Context, recipient st
 
 // encryptAndSendWithIdentity performs a single encrypt-and-send attempt using the given identity store.
 func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient string, contentBytes []byte, deviceIDs []int, timestamp uint64, identityStore libsignal.IdentityKeyStore) error {
+	messages, err := snd.encryptForDevices(ctx, recipient, contentBytes, deviceIDs, identityStore)
+	if err != nil {
+		return err
+	}
+	msgList := &outgoingMessageList{
+		needsSync:   snd.needsSync,
+		Destination: recipient,
+		Timestamp:   timestamp,
+		Messages:    messages,
+		Urgent:      !snd.nonUrgent,
+		Online:      snd.online,
+	}
+
+	// Log outgoing message details for debugging.
+	for _, m := range messages {
+		logf(snd.logger, "outgoing: device=%d type=%v regID=%d contentLen=%d",
+			m.DestinationDeviceID, m.Type, m.DestinationRegistrationID, len(contentBytes))
+	}
+
+	return snd.sendHTTPMessage(ctx, recipient, msgList)
+}
+
+// encryptForDevices also builds per-device sync messages embedded in a number change.
+func (snd *Sender) encryptForDevices(ctx context.Context, recipient string, contentBytes []byte, deviceIDs []int, identityStore libsignal.IdentityKeyStore) ([]outgoingMessage, error) {
 	local, err := libsignal.NewAddress(snd.localACI, uint32(snd.localDeviceID))
 	if err != nil {
-		return fmt.Errorf("local address: %w", err)
+		return nil, fmt.Errorf("local address: %w", err)
 	}
 	defer local.Destroy()
 	now := time.Now()
@@ -199,13 +223,13 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 	for _, deviceID := range deviceIDs {
 		addr, err := libsignal.NewAddress(recipient, uint32(deviceID))
 		if err != nil {
-			return fmt.Errorf("send: create address for device %d: %w", deviceID, err)
+			return nil, fmt.Errorf("send: create address for device %d: %w", deviceID, err)
 		}
 
 		session, err := snd.cryptoStore.LoadSession(addr)
 		if err != nil {
 			addr.Destroy()
-			return fmt.Errorf("send: load session for device %d: %w", deviceID, err)
+			return nil, fmt.Errorf("send: load session for device %d: %w", deviceID, err)
 		}
 
 		var registrationID int
@@ -222,11 +246,11 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 					skippedDevices = append(skippedDevices, deviceID)
 					continue
 				}
-				return fmt.Errorf("send: get pre-keys for device %d: %w", deviceID, err)
+				return nil, fmt.Errorf("send: get pre-keys for device %d: %w", deviceID, err)
 			}
 			if len(preKeyResp.Devices) == 0 {
 				addr.Destroy()
-				return fmt.Errorf("send: no devices in pre-key response for device %d", deviceID)
+				return nil, fmt.Errorf("send: no devices in pre-key response for device %d", deviceID)
 			}
 
 			dev := preKeyResp.Devices[0]
@@ -235,13 +259,13 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 			bundle, err := buildPreKeyBundle(preKeyResp.IdentityKey, dev)
 			if err != nil {
 				addr.Destroy()
-				return fmt.Errorf("send: build pre-key bundle for device %d: %w", deviceID, err)
+				return nil, fmt.Errorf("send: build pre-key bundle for device %d: %w", deviceID, err)
 			}
 
 			if err := libsignal.ProcessPreKeyBundle(bundle, addr, local, snd.cryptoStore, identityStore, now); err != nil {
 				bundle.Destroy()
 				addr.Destroy()
-				return fmt.Errorf("send: process pre-key bundle for device %d: %w", deviceID, err)
+				return nil, fmt.Errorf("send: process pre-key bundle for device %d: %w", deviceID, err)
 			}
 			bundle.Destroy()
 		} else {
@@ -250,7 +274,7 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 			session.Destroy()
 			if err != nil {
 				addr.Destroy()
-				return fmt.Errorf("send: get registration id for device %d: %w", deviceID, err)
+				return nil, fmt.Errorf("send: get registration id for device %d: %w", deviceID, err)
 			}
 			registrationID = int(regID)
 		}
@@ -258,19 +282,19 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 		ciphertext, err := libsignal.Encrypt(paddedContent, addr, local, snd.cryptoStore, identityStore, now)
 		addr.Destroy()
 		if err != nil {
-			return fmt.Errorf("send: encrypt for device %d: %w", deviceID, err)
+			return nil, fmt.Errorf("send: encrypt for device %d: %w", deviceID, err)
 		}
 
 		msgType, err := ciphertext.Type()
 		if err != nil {
 			ciphertext.Destroy()
-			return fmt.Errorf("send: ciphertext type for device %d: %w", deviceID, err)
+			return nil, fmt.Errorf("send: ciphertext type for device %d: %w", deviceID, err)
 		}
 
 		ctBytes, err := ciphertext.Serialize()
 		ciphertext.Destroy()
 		if err != nil {
-			return fmt.Errorf("send: serialize ciphertext for device %d: %w", deviceID, err)
+			return nil, fmt.Errorf("send: serialize ciphertext for device %d: %w", deviceID, err)
 		}
 
 		messages = append(messages, outgoingMessage{
@@ -291,23 +315,8 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 	}
 
 	if len(messages) == 0 {
-		return fmt.Errorf("send: no reachable devices for %s", recipient)
+		return nil, fmt.Errorf("send: no reachable devices for %s", recipient)
 	}
 
-	msgList := &outgoingMessageList{
-		needsSync:   snd.needsSync,
-		Destination: recipient,
-		Timestamp:   timestamp,
-		Messages:    messages,
-		Urgent:      !snd.nonUrgent,
-		Online:      snd.online,
-	}
-
-	// Log outgoing message details for debugging.
-	for _, m := range messages {
-		logf(snd.logger, "outgoing: device=%d type=%v regID=%d contentLen=%d paddedLen=%d",
-			m.DestinationDeviceID, m.Type, m.DestinationRegistrationID, len(contentBytes), len(paddedContent))
-	}
-
-	return snd.sendHTTPMessage(ctx, recipient, msgList)
+	return messages, nil
 }

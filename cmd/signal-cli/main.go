@@ -66,7 +66,10 @@ func (a *app) open(id string) (*account, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if acc := a.accounts[id]; acc != nil {
-		return acc, nil
+		if id == "" || id == acc.ACI() || strings.TrimPrefix(id, "+") == strings.TrimPrefix(acc.Number(), "+") {
+			return acc, nil
+		}
+		delete(a.accounts, id)
 	}
 	var c *client.Client
 	var err error
@@ -275,6 +278,10 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 	}
 	c := acc.Client
 	switch cmd {
+	case "startChangeNumber":
+		return empty(), c.StartChangeNumber(ctx, p.get("recipient"), p.yes("voice"), p.get("captcha"))
+	case "finishChangeNumber":
+		return empty(), c.FinishChangeNumber(ctx, p.get("recipient"), p.get("verification-code"), p.get("pin"))
 	case "setPin":
 		return empty(), c.SetPIN(ctx, p.get("recipient"))
 	case "removePin":

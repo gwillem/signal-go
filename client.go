@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/google/uuid"
 	"github.com/gwillem/signal-go/internal/libsignal"
@@ -36,6 +37,7 @@ const (
 
 // Client is the main entry point for interacting with Signal.
 type Client struct {
+	updatedNumber     atomic.Pointer[string]
 	receiveStories    bool
 	trustPolicy       string
 	provisioningURL   string
@@ -69,7 +71,9 @@ type Client struct {
 func (c *Client) initService() {
 	c.store.SetLogger(c.logger)
 	c.store.SetTrustPolicy(c.trustPolicy)
+	c.updatedNumber.Store(nil)
 	c.service = signalservice.NewService(signalservice.ServiceConfig{
+		NumberChanged:  func(n string) { c.updatedNumber.Store(&n) },
 		ReceiveStories: c.receiveStories,
 		APIURL:         c.apiURL,
 		WSURL:          c.wsURL,
@@ -518,6 +522,9 @@ func (c *Client) Close() error {
 
 // Number returns the phone number associated with the linked account.
 func (c *Client) Number() string {
+	if n := c.updatedNumber.Load(); n != nil {
+		return *n
+	}
 	if c.number != "" {
 		return c.number
 	}

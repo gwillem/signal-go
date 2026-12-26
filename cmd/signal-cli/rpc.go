@@ -76,6 +76,10 @@ func rpcOptions(method string, params object) (options, error) {
 	}
 	defs["recipient"] = option{"recipient", '+'}
 	defs["recipients"] = defs["recipient"]
+	if method == "startChangeNumber" || method == "finishChangeNumber" {
+		defs["number"] = option{"recipient", '='}
+		defs["newNumber"] = defs["number"]
+	}
 	if method == "setPin" {
 		defs["registrationLockPin"] = option{"recipient", '='}
 		defs["pin"] = defs["registrationLockPin"]

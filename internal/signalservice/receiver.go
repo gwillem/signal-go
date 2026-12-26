@@ -25,13 +25,14 @@ import (
 // enrichment, and retry receipts. It is created by Service.ReceiveMessages and
 // operates against interfaces to enable testing with mocks.
 type Receiver struct {
-	dataStore     receiverDataStore
-	cryptoStore   cryptoStore
-	logger        *log.Logger
-	debugDir      string
-	localACI      string
-	localDeviceID int
-	tlsConfig     *tls.Config
+	applyNumberChange func(*proto.SyncMessage_PniChangeNumber, string) error
+	dataStore         receiverDataStore
+	cryptoStore       cryptoStore
+	logger            *log.Logger
+	debugDir          string
+	localACI          string
+	localDeviceID     int
+	tlsConfig         *tls.Config
 
 	// Callbacks for cross-boundary operations (provided by Service).
 	sendRetryReceipt   func(ctx context.Context, senderACI string, senderDevice uint32, content []byte, msgType uint8, timestamp uint64) error
@@ -92,11 +93,12 @@ func (s *Service) ReceiveMessages(ctx context.Context) iter.Seq2[Message, error]
 		logf(s.logger, "connected, waiting for messages")
 
 		r := &Receiver{
-			dataStore:   s.store,
-			cryptoStore: s.store,
-			logger:      s.logger,
-			debugDir:    s.debugDir,
-			localACI:    s.localACI, localDeviceID: s.localDeviceID,
+			applyNumberChange: s.applyNumberChange,
+			dataStore:         s.store,
+			cryptoStore:       s.store,
+			logger:            s.logger,
+			debugDir:          s.debugDir,
+			localACI:          s.localACI, localDeviceID: s.localDeviceID,
 			tlsConfig:          s.tlsConfig,
 			sendRetryReceipt:   s.sendRetryReceipt,
 			handleRetryReceipt: s.handleRetryReceipt,
@@ -348,6 +350,13 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 	if sm := contentProto.GetSyncMessage(); sm != nil {
 		if senderACI == "" || senderACI != r.localACI {
 			return nil, fmt.Errorf("sync message from a different account")
+		}
+		if change := sm.GetPniChangeNumber(); change != nil {
+			if senderDevice != 1 || r.localDeviceID == 1 || r.applyNumberChange == nil {
+				return nil, fmt.Errorf("unauthorized number change")
+			}
+			pni := serviceID(env.GetUpdatedPniBinary(), env.GetUpdatedPni())
+			return nil, r.applyNumberChange(change, pni)
 		}
 		if sm.Sent != nil && sm.Sent.Timestamp == nil {
 			return nil, fmt.Errorf("sync message missing sent timestamp")

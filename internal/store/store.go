@@ -18,6 +18,7 @@ import (
 // Store wraps a SQLite database and implements all libsignal store interfaces
 // plus account credential management.
 type Store struct {
+	pniMu            sync.RWMutex
 	trustPolicy      string
 	identityMu       sync.Mutex
 	logger           *log.Logger
@@ -240,6 +241,8 @@ func (s *Store) SetIdentity(keyPair *libsignal.PrivateKey, registrationID uint32
 // SetPNIIdentity sets the local PNI identity key pair and registration ID.
 // The key is serialized to bytes for storage; the caller retains ownership of keyPair.
 func (s *Store) SetPNIIdentity(keyPair *libsignal.PrivateKey, registrationID uint32) error {
+	s.pniMu.Lock()
+	defer s.pniMu.Unlock()
 	data, err := keyPair.Serialize()
 	if err != nil {
 		return fmt.Errorf("store: serialize PNI identity key: %w", err)

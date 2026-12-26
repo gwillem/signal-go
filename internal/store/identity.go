@@ -25,6 +25,8 @@ func (s *Store) GetLocalRegistrationID() (uint32, error) {
 
 // GetPNIIdentityKeyPair returns the local PNI identity key pair.
 func (s *Store) GetPNIIdentityKeyPair() (*libsignal.PrivateKey, error) {
+	s.pniMu.RLock()
+	defer s.pniMu.RUnlock()
 	if len(s.pniKeyBytes) == 0 {
 		return nil, fmt.Errorf("store: PNI identity key pair not set")
 	}
@@ -33,6 +35,8 @@ func (s *Store) GetPNIIdentityKeyPair() (*libsignal.PrivateKey, error) {
 
 // GetPNIRegistrationID returns the local PNI registration ID.
 func (s *Store) GetPNIRegistrationID() (uint32, error) {
+	s.pniMu.RLock()
+	defer s.pniMu.RUnlock()
 	return s.pniRegID, nil
 }
 

@@ -361,3 +361,25 @@ func (c *Client) SendStory(ctx context.Context, group string, file *AttachmentPo
 	}
 	return c.service.SendStory(ctx, group, file, replies, timestamp)
 }
+
+// StartChangeNumber requests verification for a primary account's new number.
+func (c *Client) StartChangeNumber(ctx context.Context, number string, voice bool, captcha string) error {
+	if c.service == nil || c.deviceID != 1 {
+		return fmt.Errorf("number change requires a primary account")
+	}
+	if !isE164(number) || len(number) > 16 || number == c.Number() {
+		return fmt.Errorf("specify a different E.164 number")
+	}
+	return c.service.StartChangeNumber(ctx, number, voice, captcha)
+}
+
+// FinishChangeNumber verifies and commits a pending number change.
+func (c *Client) FinishChangeNumber(ctx context.Context, number, code, pin string) error {
+	if c.service == nil || c.deviceID != 1 {
+		return fmt.Errorf("number change requires a primary account")
+	}
+	if !isE164(number) || len(number) > 16 || code == "" {
+		return fmt.Errorf("new number and verification code required")
+	}
+	return c.service.FinishChangeNumber(ctx, number, code, pin)
+}

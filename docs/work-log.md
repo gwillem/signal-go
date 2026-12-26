@@ -165,3 +165,9 @@
 
 - Added verify --pin using a server-issued challenge after a verified SMS or voice session. An incorrect PIN ends the attempt. Registration errors no longer echo lock credentials. Reused the verified profile access key and preserved the recovered master key.
 - Checked Android RegistrationApiV2 and SecureValueRecoveryV2. Added an offline authenticated record round trip and rejection test. Native suite passed. No live registration, PIN attempts or lock changes.
+
+## 2026-12-26 · Phone number changes
+
+- Checked Android ChangeNumberRepository, AccountApiV2, RegistrationApiV2 and the Java AccountHelper. Added primary-only changes, verified sessions, per-device phone identity messages, shared device retries, staged keys and authenticated reconciliation. Applying an update writes the new account and its signed and Kyber pre-keys in a single transaction. Linked accounts accept updates only from the same account's primary device.
+- Native tests with vet passed. The mock service confirmed staged key persistence, correct per-device fields and recovery after a 503 without resubmitting a completed change. No live number changes. Full multi-device rotation and one-time PNI key replenishment remain unverified.
+- A comparison of the command registry against signal-cli.1.adoc found 57 of 57 names. The remaining flag and behavior differences are tracked separately.

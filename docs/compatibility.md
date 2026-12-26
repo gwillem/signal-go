@@ -7,7 +7,7 @@ device using a new Go data directory. The old sgnl tool remains available.
 
 ## Command inventory
 
-A command in this table has a Go implementation unless marked missing.
+All 57 documented commands have Go handlers.
 Coverage of a name does not imply matching every flag, output value, error
 code or server response. Run `./signal-cli COMMAND --help` for option names.
 
@@ -30,7 +30,7 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | sendMessageRequestResponse, sendPaymentNotification | Sync responses and payment receipt payloads. |
 | receive, getAttachment | Message envelopes and local attachment cache. The complete event and plain-text formats differ from Java. |
 | jsonRpc, daemon | Named parameters, batches, notifications, startLink and finishLink, receive subscriptions, Unix, TCP, HTTP and SSE. Error mapping and event fields are partial. |
-| startChangeNumber, finishChangeNumber | Missing. |
+| startChangeNumber, finishChangeNumber | Primary verification, PNI key transition, linked-device payloads, and recovery after a lost response. Offline tests only. One-time PNI key replenishment remains incomplete. |
 | setPin, removePin | Primary-only SVR2 backup, expose and delete with libsignal attestation and registration lock. Tested offline only. |
 | joinGroup, updateGroup, quitGroup, terminateGroup | Group creation and editing, membership, permissions, link joins, leaving and termination. Pending invitation acceptance, conflict handling and storage-service writes incomplete. |
 | listStickerPacks, addStickerPack, getSticker | Authenticated manifest and sticker downloads, install and remove sync, and send --sticker. Pack links contain the decryption key. |

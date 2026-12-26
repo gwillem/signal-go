@@ -21,6 +21,7 @@ import (
 // Service provides high-level access to the Signal API.
 // It owns the transport, store, and authentication credentials.
 type Service struct {
+	numberChanged  func(string)
 	receiveStories bool
 	transport      *Transport
 	store          *store.Store
@@ -38,6 +39,7 @@ type Service struct {
 
 // ServiceConfig holds configuration for creating a Service.
 type ServiceConfig struct {
+	NumberChanged  func(string)
 	ReceiveStories bool
 	APIURL         string
 	WSURL          string
@@ -53,6 +55,7 @@ type ServiceConfig struct {
 // NewService creates a new Signal API service.
 func NewService(cfg ServiceConfig) *Service {
 	s := &Service{
+		numberChanged:  cfg.NumberChanged,
 		receiveStories: cfg.ReceiveStories,
 		transport:      NewTransport(cfg.APIURL, cfg.TLSConfig, cfg.Logger),
 		store:          cfg.Store,
@@ -123,11 +126,19 @@ func (s *Service) GetPreKeys(ctx context.Context, destination string, deviceID i
 // RefreshPreKeys loads stored pre-keys and re-uploads them to the server.
 func (s *Service) RefreshPreKeys(ctx context.Context) error {
 	// Upload ACI pre-keys (ID 1).
-	if err := s.uploadStoredPreKeys(ctx, "aci", 1); err != nil {
+	if err := s.uploadStoredPreKeys(ctx, "aci", 1, 1); err != nil {
 		return fmt.Errorf("refresh ACI pre-keys: %w", err)
 	}
-	// Upload PNI pre-keys (ID 0x01000001).
-	if err := s.uploadStoredPreKeys(ctx, "pni", 0x01000001); err != nil {
+	// Number changes replace the initial PNI pre-key pair.
+	acct, err := s.store.LoadAccount()
+	if err != nil {
+		return err
+	}
+	signed, kyber := uint32(0x01000001), uint32(0x01000001)
+	if acct != nil && acct.PNISignedPreKeyID != 0 && acct.PNIKyberPreKeyID != 0 {
+		signed, kyber = acct.PNISignedPreKeyID, acct.PNIKyberPreKeyID
+	}
+	if err := s.uploadStoredPreKeys(ctx, "pni", signed, kyber); err != nil {
 		return fmt.Errorf("refresh PNI pre-keys: %w", err)
 	}
 	return nil
@@ -135,7 +146,7 @@ func (s *Service) RefreshPreKeys(ctx context.Context) error {
 
 // uploadStoredPreKeys loads a signed pre-key and Kyber pre-key from the store,
 // converts them to upload entities, and uploads them to the server.
-func (s *Service) uploadStoredPreKeys(ctx context.Context, identity string, keyID uint32) error {
+func (s *Service) uploadStoredPreKeys(ctx context.Context, identity string, keyID, kyberID uint32) error {
 	spk, err := s.store.LoadSignedPreKey(keyID)
 	if err != nil {
 		return fmt.Errorf("load signed pre-key %d: %w", keyID, err)
@@ -145,12 +156,12 @@ func (s *Service) uploadStoredPreKeys(ctx context.Context, identity string, keyI
 	}
 	defer spk.Destroy()
 
-	kpk, err := s.store.LoadKyberPreKey(keyID)
+	kpk, err := s.store.LoadKyberPreKey(kyberID)
 	if err != nil {
-		return fmt.Errorf("load Kyber pre-key %d: %w", keyID, err)
+		return fmt.Errorf("load Kyber pre-key %d: %w", kyberID, err)
 	}
 	if kpk == nil {
-		return fmt.Errorf("Kyber pre-key %d not found", keyID)
+		return fmt.Errorf("Kyber pre-key %d not found", kyberID)
 	}
 	defer kpk.Destroy()
 

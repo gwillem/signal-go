@@ -12,6 +12,8 @@ import (
 
 // Account holds all post-link credentials needed to authenticate and operate.
 type Account struct {
+	PNISignedPreKeyID  uint32 `json:"pniSignedPreKeyId,omitempty"`
+	PNIKyberPreKeyID   uint32 `json:"pniKyberPreKeyId,omitempty"`
 	AccountEntropyPool string `json:"accountEntropyPool,omitempty"`
 	MediaRootBackupKey []byte `json:"mediaRootBackupKey,omitempty"`
 	Unregistered       bool   `json:"unregistered,omitempty"`
