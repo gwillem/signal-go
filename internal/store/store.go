@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	_ "modernc.org/sqlite"
 
@@ -17,6 +18,8 @@ import (
 // Store wraps a SQLite database and implements all libsignal store interfaces
 // plus account credential management.
 type Store struct {
+	trustPolicy      string
+	identityMu       sync.Mutex
 	logger           *log.Logger
 	db               *sql.DB
 	identityKeyBytes []byte // cached serialized ACI identity key from account table
@@ -152,6 +155,12 @@ func Open(dbPath string) (*Store, error) {
 
 // runMigrations applies any necessary schema changes.
 func runMigrations(db *sql.DB) error {
+	// Existing identities were accepted locally under trust-on-first-use.
+	for _, column := range []string{"trust INTEGER NOT NULL DEFAULT 1", "added INTEGER NOT NULL DEFAULT 0"} {
+		if _, err := db.Exec("ALTER TABLE identity ADD COLUMN " + column); err != nil && !isColumnExistsError(err) {
+			return fmt.Errorf("identity migration: %w", err)
+		}
+	}
 	// Migration: Add profile_key column to contact table if it doesn't exist
 	_, err := db.Exec("ALTER TABLE contact ADD COLUMN profile_key BLOB")
 	if err != nil && !isColumnExistsError(err) {

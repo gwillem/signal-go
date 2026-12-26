@@ -35,6 +35,7 @@ const (
 
 // Client is the main entry point for interacting with Signal.
 type Client struct {
+	trustPolicy       string
 	provisioningURL   string
 	apiURL            string
 	wsURL             string
@@ -65,6 +66,7 @@ type Client struct {
 // initService creates the Service after credentials are known (called from Link/Load).
 func (c *Client) initService() {
 	c.store.SetLogger(c.logger)
+	c.store.SetTrustPolicy(c.trustPolicy)
 	c.service = signalservice.NewService(signalservice.ServiceConfig{
 		APIURL:        c.apiURL,
 		WSURL:         c.wsURL,

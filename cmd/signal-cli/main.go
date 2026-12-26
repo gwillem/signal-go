@@ -49,14 +49,14 @@ type account struct {
 	mu sync.Mutex
 }
 type app struct {
-	dir, id  string
-	logger   *log.Logger
-	mu       sync.Mutex
-	accounts map[string]*account
+	dir, id, trust string
+	logger         *log.Logger
+	mu             sync.Mutex
+	accounts       map[string]*account
 }
 
 func (a *app) newClient(extra ...client.Option) *client.Client {
-	return client.NewClient(append([]client.Option{client.WithDataDir(a.dir), client.WithLogger(a.logger)}, extra...)...)
+	return client.NewClient(append([]client.Option{client.WithDataDir(a.dir), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust)}, extra...)...)
 }
 
 func (a *app) open(id string) (*account, error) {
@@ -71,7 +71,7 @@ func (a *app) open(id string) (*account, error) {
 		c = a.newClient()
 		err = c.Load()
 	} else {
-		c, err = client.Open(id, client.WithDataDir(a.dir), client.WithLogger(a.logger))
+		c, err = client.Open(id, client.WithDataDir(a.dir), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust))
 	}
 	if err != nil {
 		return nil, err
@@ -124,10 +124,12 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	if g.has("service-environment") && g.get("service-environment") != "live" {
 		return fail(errors.New("only live environment supported"))
 	}
-	if g.has("trust-new-identities") && g.get("trust-new-identities") != "on-first-use" {
-		return fail(errors.New("only on-first-use identity trust is supported"))
+	switch g.get("trust-new-identities") {
+	case "", "on-first-use", "always", "never":
+	default:
+		return fail(errors.New("invalid trust policy"))
 	}
-	a := &app{dir: g.get("data-dir"), id: g.get("account")}
+	a := &app{trust: g.get("trust-new-identities"), dir: g.get("data-dir"), id: g.get("account")}
 	if a.dir == "" {
 		a.dir = g.get("config")
 	}
@@ -267,6 +269,26 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 	defer acc.mu.Unlock()
 	c := acc.Client
 	switch cmd {
+	case "listIdentities":
+		ids, err := c.Identities(p.get("number"))
+		if err != nil {
+			return result{}, err
+		}
+		for _, id := range ids {
+			var parts []string
+			for i := 0; i < len(id.SafetyNumber); i += 5 {
+				parts = append(parts, id.SafetyNumber[i:i+5])
+			}
+			safety := strings.Join(parts, " ")
+			key := hex.EncodeToString(id.Key)
+			rows = append(rows, object{"number": nullable(id.Number), "uuid": id.Address, "trustLevel": id.TrustLevel, "addedTimestamp": id.Added, "fingerprint": key, "safetyNumber": nullable(safety), "scannableSafetyNumber": nullable(base64.StdEncoding.EncodeToString(id.Scannable))})
+			fmt.Fprintf(&text, "%s: %s Added: %d Fingerprint: %s Safety Number: %s\n", identifier(id.Number, id.Address), id.TrustLevel, id.Added, key, safety)
+		}
+	case "trust":
+		if p.has("verified-safety-number") && p.has("verified-fingerprint") {
+			return result{}, errors.New("specify only one verification code")
+		}
+		return empty(), c.TrustIdentity(p.get("recipient"), p.get("verified-safety-number")+p.get("verified-fingerprint"), p.yes("trust-all-known-keys"))
 	case "getAttachment":
 		return acc.getAttachment(p)
 	case "listDevices":

@@ -222,3 +222,83 @@ func TestUTF16Ranges(t *testing.T) {
 		}
 	}
 }
+
+func TestVerifyStoredIdentity(t *testing.T) {
+	dir := testDir(t)
+	const peer = "00000000-0000-4000-8000-000000000002"
+	st, err := store.Open(filepath.Join(dir, "account.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	st.SetTrustPolicy("never")
+	addr, err := libsignal.NewAddress(peer, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer addr.Destroy()
+	createKey := func() *libsignal.PublicKey {
+		key, err := libsignal.GeneratePrivateKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer key.Destroy()
+		pub, err := key.PublicKey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(pub.Destroy)
+		return pub
+	}
+	pub := createKey()
+	if trusted, err := st.IsTrustedIdentity(addr, pub, 0); err != nil || trusted {
+		t.Fatalf("unverified identity %t %v", trusted, err)
+	}
+	read := func() object {
+		var ids []object
+		data := invoke(t, dir, "", "-o", "json", "listIdentities", "-n", peer)
+		if err := json.Unmarshal([]byte(data), &ids); err != nil || len(ids) != 1 {
+			t.Fatal(data, err)
+		}
+		return ids[0]
+	}
+	identity := read()
+	code := identity["safetyNumber"].(string)
+	if identity["trustLevel"] != "UNTRUSTED" || len(code) != 71 {
+		t.Fatal(identity)
+	}
+	if run(t.Context(), []string{"-d", dir, "trust", peer, "-v", strings.Repeat("9", 60)}, nil, io.Discard, io.Discard) == 0 {
+		t.Fatal("accepted wrong code")
+	}
+	invoke(t, dir, "", "trust", peer, "-v", code)
+	raw, err := pub.Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = st.SaveIdentityKey(addr, raw); err != nil {
+		t.Fatal(err)
+	}
+	if read()["trustLevel"] != "TRUSTED_VERIFIED" {
+		t.Fatal("lost verification on resave")
+	}
+	next := createKey()
+	if ok, err := st.IsTrustedIdentity(addr, next, 1); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+	if read()["trustLevel"] != "TRUSTED_VERIFIED" {
+		t.Fatal("incoming key replaced verified identity")
+	}
+	if ok, err := st.IsTrustedIdentity(addr, next, 0); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+	if err := st.TrustIdentity(peer, raw, true); err == nil {
+		t.Fatal("verified stale key")
+	}
+	if read()["trustLevel"] != "UNTRUSTED" {
+		t.Fatal("trusted replacement")
+	}
+	invoke(t, dir, "", "trust", peer, "-a")
+	if ok, err := st.IsTrustedIdentity(addr, next, 0); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+}

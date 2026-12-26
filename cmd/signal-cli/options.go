@@ -15,6 +15,7 @@ const receiveOpts = "ignore-attachments? ignore-stories? ignore-avatars? ignore-
 const globals = "account:a data-dir:d config:c output:o verbose:v? log-file service-environment trust-new-identities version? help:h?"
 
 var commands = map[string]string{
+	"listIdentities": "number:n", "trust": "trust-all-known-keys:a? verified-safety-number:v verified-fingerprint",
 	"getAttachment": "id recipient group-id:g",
 	"version":       "", "listAccounts": "", "listDevices": "", "link": "name:n", "register": "voice:v? captcha", "verify": "",
 	"updateAccount": "discoverable-by-number unrestricted-unidentified-sender number-sharing",
@@ -157,7 +158,7 @@ func parse(args []string) (options, string, options, error) {
 func validateArgs(cmd string, p options) error {
 	n := len(p["recipient"])
 	switch cmd {
-	case "verify", "updateContact", "removeContact", "sendReceipt", "sendPaymentNotification":
+	case "trust", "verify", "updateContact", "removeContact", "sendReceipt", "sendPaymentNotification":
 		if n != 1 {
 			return fmt.Errorf("%s needs exactly one argument", cmd)
 		}

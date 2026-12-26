@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/sha512"
-	"encoding/binary"
 	"fmt"
 	"strings"
 )
@@ -17,89 +15,16 @@ func (cmd *safetyNumberCommand) Execute(args []string) error {
 	c := loadClient()
 	defer c.Close()
 
-	// Get our identity key
-	ourIdentity, err := c.IdentityKey()
+	ids, err := c.Identities(cmd.Args.TheirUUID)
 	if err != nil {
-		return fmt.Errorf("get our identity key: %w", err)
+		return err
 	}
-
-	// Get their identity key from our store
-	theirIdentity, err := c.GetIdentityKey(cmd.Args.TheirUUID)
-	if err != nil {
-		return fmt.Errorf("get their identity key: %w", err)
+	if len(ids) != 1 || ids[0].SafetyNumber == "" {
+		return fmt.Errorf("expected a stored ACI identity")
 	}
-
-	// Get UUIDs
-	ourUUID := c.ACI()
-	theirUUID := cmd.Args.TheirUUID
-
-	fmt.Printf("Our ACI:    %s\n", ourUUID)
-	fmt.Printf("Their ACI:  %s\n", theirUUID)
-	fmt.Printf("Our key:    %x\n", ourIdentity)
-	fmt.Printf("Their key:  %x\n", theirIdentity)
-	fmt.Println()
-
-	// Compute safety number
-	safetyNumber := computeSafetyNumber(ourUUID, ourIdentity, theirUUID, theirIdentity)
-	fmt.Printf("Safety Number:\n%s\n", formatSafetyNumber(safetyNumber))
-
+	fmt.Printf("Our ACI:    %s\nTheir ACI:  %s\n", c.ACI(), ids[0].Address)
+	fmt.Printf("Safety Number:\n%s\n", formatSafetyNumber(ids[0].SafetyNumber))
 	return nil
-}
-
-// computeSafetyNumber computes the Signal safety number (fingerprint).
-// Based on Signal's NumericFingerprintGenerator.
-func computeSafetyNumber(id1 string, key1 []byte, id2 string, key2 []byte) string {
-	// Determine order: lower ID first
-	var firstID, secondID string
-	var firstKey, secondKey []byte
-
-	if id1 < id2 {
-		firstID, firstKey = id1, key1
-		secondID, secondKey = id2, key2
-	} else {
-		firstID, firstKey = id2, key2
-		secondID, secondKey = id1, key1
-	}
-
-	// Compute fingerprint for each party
-	fp1 := computeFingerprint(firstID, firstKey)
-	fp2 := computeFingerprint(secondID, secondKey)
-
-	return fp1 + fp2
-}
-
-// computeFingerprint computes a 30-digit fingerprint for one party.
-func computeFingerprint(id string, key []byte) string {
-	// Version byte
-	version := []byte{0x00, 0x00}
-
-	// 5200 iterations of SHA-512
-	hash := sha512.New()
-	hash.Write(version)
-	hash.Write(key)
-	hash.Write([]byte(id))
-	digest := hash.Sum(nil)
-
-	for range 5199 {
-		hash.Reset()
-		hash.Write(digest)
-		hash.Write(key)
-		digest = hash.Sum(nil)
-	}
-
-	// Convert first 30 bytes to 30 digits (5 groups of 6 digits)
-	var result strings.Builder
-	for i := range 6 {
-		// Take 5 bytes and convert to a number mod 100000
-		chunk := digest[i*5 : i*5+5]
-		// Pad to 8 bytes for uint64
-		padded := make([]byte, 8)
-		copy(padded[3:], chunk)
-		num := binary.BigEndian.Uint64(padded) % 100000
-		result.WriteString(fmt.Sprintf("%05d", num))
-	}
-
-	return result.String()
 }
 
 // formatSafetyNumber formats the 60-digit number into groups.

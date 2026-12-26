@@ -59,3 +59,8 @@
 ## 2026-12-26 · Message formatting
 
 - Compared Android's SignalServiceMessageSender with signal-cli's SendCommand and JSON records. Added message and quote mentions and text styles to the CLI and RPC. Checked UTF-16 offsets, invalid styles, surrogate boundaries and the mentions protocol version. Native tests passed.
+
+## 2026-12-26 · Identity verification
+
+- Checked Signal-Android VerifyDisplayScreenViewModel, IdentityTable and SignalBaseIdentityKeyStore, and signal-cli's direction-specific trust rules. Replaced the legacy sgnl fingerprint implementation with libsignal v2 fingerprints. Added listIdentities, trust, and on-first-use, never and always policies.
+- Persist verification and the date of key changes. A changed incoming key cannot overwrite a verified record. Verification matches the precise stored key. Tests exercise stale verification, a replacement key, explicit approval, invalid safety numbers and persistence. The native suite passed with vet enabled.
