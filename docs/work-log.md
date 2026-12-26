@@ -5,3 +5,9 @@
 - Started at signal-go cc5223b and libsignal-bin 58a301b. Both used libsignal v0.87.4. Downloaded the baseline archives and started `make test`.
 - Checked out signal-cli v0.14.11 (b948ee6) for the CLI and JSON-RPC contracts and Signal-Android c05596c for protocol behavior. The Go CLI exposed 11 commands and no RPC server. Target native Go, a separate account store with re-linking, and local commits only.
 - Selected the latest stable libsignal v0.110.0 (8e12b15). Started a locked Linux musl build with the upstream Rust toolchain. Checked SignalServiceCipher, PreKeyRepository and SignalServiceMessageSender for local and remote address ordering.
+
+## 2026-12-26 · Release tooling
+
+- Baseline `make test` passed. The old Linux build invoked Homebrew and the release recipe used nightly cbindgen. The new source includes a generated header and pins Rust 1.98.1.
+- Committed libsignal-bin 494d66a locally with a two-platform workflow, source lock, checksum manifest and build-only default. actionlint passed. The first Linux build exposed a missing google/protobuf/duration.proto, fixed by installing libprotobuf-dev.
+- Added the repository skill and release instructions. The skill passed quick_validate.py. GitHub Actions and publication remain deliberately unrun.
