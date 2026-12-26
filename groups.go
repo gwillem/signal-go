@@ -3,6 +3,7 @@ package signal
 import (
 	"context"
 	"errors"
+
 	"github.com/gwillem/signal-go/internal/signalservice"
 )
 

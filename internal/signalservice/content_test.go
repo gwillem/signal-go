@@ -2,9 +2,10 @@ package signalservice
 
 import (
 	"context"
+	"testing"
+
 	"github.com/gwillem/signal-go/internal/proto"
 	pb "google.golang.org/protobuf/proto"
-	"testing"
 )
 
 func TestEditAndTranscriptUseSameTimestamp(t *testing.T) {

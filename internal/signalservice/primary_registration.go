@@ -2,20 +2,19 @@ package signalservice
 
 import (
 	"context"
-
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/google/uuid"
-	"github.com/gwillem/signal-go/internal/store"
 	"log"
 	"net/http"
 	"net/url"
 	"slices"
 
+	"github.com/google/uuid"
 	"github.com/gwillem/signal-go/internal/libsignal"
 	"github.com/gwillem/signal-go/internal/signalcrypto"
+	"github.com/gwillem/signal-go/internal/store"
 )
 
 // PrimaryRegistrationResult holds the output of a complete primary device registration.

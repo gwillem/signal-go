@@ -3,7 +3,6 @@ package signalservice
 import (
 	"context"
 	"crypto/rand"
-
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"

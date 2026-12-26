@@ -81,7 +81,7 @@ $(LIBSIGNAL_SRC)/rust/bridge/ffi/Cargo.toml:
 	git submodule update --init $(LIBSIGNAL_SRC)
 
 proto:
-	protoc --go_out=. --go_opt=paths=source_relative internal/proto/Provisioning.proto internal/proto/WebSocketResources.proto internal/proto/DeviceName.proto internal/proto/SignalService.proto internal/proto/StickerResources.proto
+	protoc --go_out=. --go_opt=paths=source_relative internal/proto/*.proto internal/proto/svr2/*.proto
 
 test:
 	go test $(TEST_FLAGS) ./... -timeout 60s

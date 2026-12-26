@@ -72,3 +72,14 @@ source revisions and checksums. The macOS executable is not notarized.
 The separate libsignal-bin workflow packages the three archives for release.
 
 See the [pure Go feasibility review](pure-go.md) for the current CGO dependencies.
+
+## Maintainer checks
+
+Use `make test TEST_FLAGS='-tags ffitrack -count=1 -vet=all'` to run the
+[ownership check](todo/done/task25-ffi-leak-detection.md) and vet. Native
+GitHub builds use this check. Standard builds leave tracking disabled.
+
+`make proto` regenerates every checked-in Go protobuf binding, including
+the nested SVR2 package. Install protoc and protoc-gen-go v1.36.11 on PATH
+for regeneration. The checked-in files allow ordinary Go builds to skip
+this step. Protoc versions can change compiler comments in generated files.

@@ -43,10 +43,17 @@ commit. Check callback field changes, ownership transfers and async promise
 types as well as missing symbols. Follow AGENTS.md and Signal-Android when
 session or protocol behavior changes.
 
+Check production and staging SVR2 current and fallback measurements in
+`rust/net/src/env.rs` and `rust/attest/src/constants.rs`. Compare them with
+`internal/signalservice/pin.go` and `internal/signalservice/environment.go`. Review new deployments even when an old
+measurement is still present in the Rust source. Run the offline PIN and
+attestation tests without changing a live registration lock.
+
 ## Validate
 
 Follow docs/building.md for prerequisites. Run `make deps` and
-`make test TEST_FLAGS=-count=1`. Rebuild after ABI changes. If an archive
+`make test TEST_FLAGS=-count=1`. Also run
+`make test TEST_FLAGS='-tags ffitrack -count=1 -vet=all'` to check ownership. Rebuild after ABI changes. If an archive
 changed without header changes, clear the Go build cache before testing.
 Check the workflow with actionlint in libsignal-bin. Keep workflow target
 triples, macOS minimum, toolchain and header path aligned with the Makefile.
@@ -71,9 +78,3 @@ With publication authorized, run the publish dispatch on the tested main
 commit and monitor that specific run. Verify the release tag and all five
 assets. Run `make deps-download` and repeat `make test TEST_FLAGS=-count=1`
 against the published artifacts. Record the release URL and tested platforms.
-
-Check the production SVR2 current and fallback measurements in
-`rust/net/src/env.rs` and `rust/attest/src/constants.rs`. Compare them with
-`internal/signalservice/pin.go`. Review new deployments even when an old
-measurement is still present in the Rust source. Run the offline PIN and
-attestation tests without changing a live registration lock.

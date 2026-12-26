@@ -1,9 +1,10 @@
 package signalservice
 
 import (
-	"github.com/gwillem/signal-go/internal/libsignal"
 	"net/http"
 	"testing"
+
+	"github.com/gwillem/signal-go/internal/libsignal"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

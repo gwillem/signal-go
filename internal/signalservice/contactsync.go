@@ -8,9 +8,8 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
-	"github.com/gwillem/signal-go/internal/store"
-
 	"github.com/gwillem/signal-go/internal/proto"
+	"github.com/gwillem/signal-go/internal/store"
 	pb "google.golang.org/protobuf/proto"
 )
 

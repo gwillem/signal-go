@@ -3,7 +3,6 @@ package signalservice
 import (
 	"bytes"
 	"context"
-
 	"encoding/base64"
 	"fmt"
 	"iter"

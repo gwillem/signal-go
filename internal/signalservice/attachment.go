@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-
 	"fmt"
 	"io"
 	"net/http"
@@ -13,10 +12,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	pb "google.golang.org/protobuf/proto"
-
 	"github.com/gwillem/signal-go/internal/proto"
 	"github.com/gwillem/signal-go/internal/signalcrypto"
+	pb "google.golang.org/protobuf/proto"
 )
 
 // downloadAttachment downloads and decrypts an attachment from Signal's CDN.

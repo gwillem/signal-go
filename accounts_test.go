@@ -2,12 +2,13 @@ package signal
 
 import (
 	"context"
-	"github.com/gwillem/signal-go/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/gwillem/signal-go/internal/store"
 )
 
 func TestAccountDiscoveryAndPartialContactWrites(t *testing.T) {

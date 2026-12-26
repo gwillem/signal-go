@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	client "github.com/gwillem/signal-go"
 	"math"
 	"slices"
 	"strings"
+
+	client "github.com/gwillem/signal-go"
 )
 
 func (p options) optional(key string) *string {

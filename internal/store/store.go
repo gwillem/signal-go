@@ -10,9 +10,8 @@ import (
 	"strings"
 	"sync"
 
-	_ "modernc.org/sqlite"
-
 	"github.com/gwillem/signal-go/internal/libsignal"
+	_ "modernc.org/sqlite"
 )
 
 // Store wraps a SQLite database and implements all libsignal store interfaces

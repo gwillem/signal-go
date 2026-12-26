@@ -1,5 +1,5 @@
-// Package proto contains generated protobuf types for Signal's provisioning
-// and WebSocket protocols.
+// Package proto contains generated protobuf types for Signal messages,
+// provisioning, transport, groups, storage and stickers.
 package proto
 
-//go:generate protoc --go_out=. --go_opt=paths=source_relative Provisioning.proto WebSocketResources.proto
+//go:generate make -C ../.. proto

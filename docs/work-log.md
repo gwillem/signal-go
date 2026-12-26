@@ -259,3 +259,11 @@
 
 - Checked Android PushServiceSocket, SignalServiceMessageSender and RateLimitChallengeApi plus Java JsonSendMessageResult and SignalJsonRpcCommandHandler. Switched common failure paths to structured HTTP and native error codes. Ordinary identifiers containing 429 no longer count as server rate limits.
 - Kept partial send responses under error.data.response and exposed the challenge token and retry interval on the affected send result. The token stays out of the error string. Tested a real dispatch against a local missing-recipient endpoint, a rejected CAPTCHA and challenge, CLI exit codes and RPC error data. Uncached ffitrack suite with all vet checks passed.
+
+## 2026-12-26 · Build maintenance and final checks
+
+- Updated architecture notes for the Go service, Rust network APIs, callback ownership and the actual delivery path. Normalized imports. Both make proto and go generate now cover all nine schemas from the project root. Regeneration in a temporary directory matched all bindings apart from protoc version comments.
+- Moved SVR2 review ahead of publication in the upgrade skill and included staging. The skill validator passed. Added the tagged ownership check to libsignal-bin candidate builds too. Both workflows passed actionlint. Three updater tests passed, and the live release checker resolved v0.110.0 with no newer stable tag. Both archive checksums and all 1,442 amd64 and 1,523 arm64 object headers passed.
+- Native Linux amd64 builds and uncached suites passed on Go 1.27.4 and 1.27.5. Vet, race, tagged FFI checks and the Linux arm64 suite under QEMU passed. The final CLI build reported 0.14.11-go. The live comparison again passed Unix, TCP, HTTP, SSE, Java message and Java transcript checks.
+- Verified that the account fixture is ignored and that neither repository's commit patches or pending diffs contained the supplied account identifiers. The two linked devices and the two-person group remain available for repeat tests. The temporary join test group was terminated. No release, remote write or hosted job was performed.
+- See compatibility.md for remaining differences, including output and error formats, group edit conflicts, storage writes and PNI pre-key replenishment. No live destructive operations on the Java accounts. Darwin arm64 remains for the native hosted job.
