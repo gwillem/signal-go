@@ -70,3 +70,5 @@ Choose the run ID for the reviewed commit. Each platform artifact contains
 a tarball preserving the executable bit, the static FFI archive, header,
 source revisions and checksums. The macOS executable is not notarized.
 The separate libsignal-bin workflow packages the three archives for release.
+
+See the [pure Go feasibility review](pure-go.md) for the current CGO dependencies.

@@ -130,3 +130,7 @@
 
 - The Linux ARM64 suite passed under QEMU including the avatar changes.
 - Matched Signal-Android Groups.proto, GroupsV2Operations, ProfileApi and the libsignal ClientZkGroupCipher padding setting. Added encrypted attributes, service IDs and a scoped profile credential exchange. Native tests passed, including round trips and truncated response rejection.
+
+## 2026-12-26 · Pure Go feasibility
+
+- Compiled GoCodeAlone/libsignal-go package exports for all three targets with CGO disabled. Recorded [coverage and blockers](pure-go.md). The full CLI still requires libsignal for zkgroup and networking. No backend or dependency change.
