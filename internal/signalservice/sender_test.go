@@ -69,7 +69,7 @@ func makeTestPreKeys(t *testing.T, identityPriv *libsignal.PrivateKey, deviceID,
 		Devices: []PreKeyDeviceInfo{{
 			DeviceID:       deviceID,
 			RegistrationID: registrationID,
-			SignedPreKey:    &SignedPreKeyEntity{KeyID: 1, PublicKey: enc(spkPubBytes), Signature: enc(spkSig)},
+			SignedPreKey:   &SignedPreKeyEntity{KeyID: 1, PublicKey: enc(spkPubBytes), Signature: enc(spkSig)},
 			PreKey:         &PreKeyEntity{KeyID: 1, PublicKey: enc(pkPubBytes)},
 			PqPreKey:       &KyberPreKeyEntity{KeyID: 1, PublicKey: enc(kyberPubBytes), Signature: enc(kyberSig)},
 		}},
@@ -166,7 +166,7 @@ func TestSendTextMessageWithPreKeyFetch(t *testing.T) {
 		Devices: []PreKeyDeviceInfo{{
 			DeviceID:       1,
 			RegistrationID: 42,
-			SignedPreKey:    &SignedPreKeyEntity{KeyID: 1, PublicKey: enc(bobSPKPubBytes), Signature: enc(bobSPKSig)},
+			SignedPreKey:   &SignedPreKeyEntity{KeyID: 1, PublicKey: enc(bobSPKPubBytes), Signature: enc(bobSPKSig)},
 			PreKey:         &PreKeyEntity{KeyID: 100, PublicKey: enc(bobPreKeyPubBytes)},
 			PqPreKey:       &KyberPreKeyEntity{KeyID: 200, PublicKey: enc(bobKyberPubBytes), Signature: enc(bobKyberSig)},
 		}},
@@ -289,7 +289,7 @@ func TestSendTextMessageWithPreKeyFetch(t *testing.T) {
 	defer preKeyMsg.Destroy()
 
 	plaintext, err := libsignal.DecryptPreKeyMessage(
-		preKeyMsg, aliceAddr,
+		preKeyMsg, aliceAddr, testAddress(t, "bob-aci", 1),
 		bobSessionStore, bobIdentityStore,
 		bobPreKeyStore, bobSignedPreKeyStore, bobKyberPreKeyStore,
 	)
@@ -347,7 +347,7 @@ func TestSendTextMessageWithExistingSession(t *testing.T) {
 	}
 	defer bundle.Destroy()
 
-	if err := libsignal.ProcessPreKeyBundle(bundle, bobAddr, st, st, time.Now()); err != nil {
+	if err := libsignal.ProcessPreKeyBundle(bundle, bobAddr, testAddress(t, "alice-aci", 2), st, st, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 

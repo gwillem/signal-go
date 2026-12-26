@@ -8,12 +8,12 @@ import (
 
 // setupParty creates a full set of stores and keys for one party.
 type party struct {
-	identityKey     *PrivateKey
-	identityPub     *PublicKey
-	registrationID  uint32
-	sessionStore    *MemorySessionStore
-	identityStore   *MemoryIdentityKeyStore
-	preKeyStore     *MemoryPreKeyStore
+	identityKey       *PrivateKey
+	identityPub       *PublicKey
+	registrationID    uint32
+	sessionStore      *MemorySessionStore
+	identityStore     *MemoryIdentityKeyStore
+	preKeyStore       *MemoryPreKeyStore
 	signedPreKeyStore *MemorySignedPreKeyStore
 	kyberPreKeyStore  *MemoryKyberPreKeyStore
 }
@@ -129,9 +129,9 @@ func (p *party) buildPreKeyBundle(t *testing.T) *PreKeyBundle {
 
 	bundle, err := NewPreKeyBundle(
 		p.registrationID, 1, // regID, deviceID
-		1, preKeyPub,        // preKeyID, preKey
+		1, preKeyPub, // preKeyID, preKey
 		2, signedPreKeyPub, signedSig, // signedPreKeyID, signedPreKey, sig
-		p.identityPub,     // identity key
+		p.identityPub,         // identity key
 		3, kyberPub, kyberSig, // kyberPreKeyID, kyberPreKey, sig
 	)
 	if err != nil {
@@ -154,7 +154,7 @@ func TestProcessPreKeyBundle(t *testing.T) {
 	}
 	defer bobAddr.Destroy()
 
-	err = ProcessPreKeyBundle(bobBundle, bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	err = ProcessPreKeyBundle(bobBundle, bobAddr, testLocalAddress(t), alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatalf("ProcessPreKeyBundle: %v", err)
 	}
@@ -174,7 +174,7 @@ func TestProcessPreKeyBundleCreatesSession(t *testing.T) {
 	}
 	defer bobAddr.Destroy()
 
-	err = ProcessPreKeyBundle(bobBundle, bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	err = ProcessPreKeyBundle(bobBundle, bobAddr, testLocalAddress(t), alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatalf("ProcessPreKeyBundle: %v", err)
 	}
@@ -211,13 +211,13 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 	bobBundle := bob.buildPreKeyBundle(t)
 	defer bobBundle.Destroy()
 
-	err = ProcessPreKeyBundle(bobBundle, bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	err = ProcessPreKeyBundle(bobBundle, bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatalf("ProcessPreKeyBundle: %v", err)
 	}
 
 	// F1: Alice encrypts "hello" → PreKeySignalMessage
-	ciphertext, err := Encrypt([]byte("hello"), bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	ciphertext, err := Encrypt([]byte("hello"), bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatalf("Encrypt: %v", err)
 	}
@@ -243,7 +243,7 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 	}
 	defer preKeyMsg.Destroy()
 
-	plaintext, err := DecryptPreKeyMessage(preKeyMsg, aliceAddr,
+	plaintext, err := DecryptPreKeyMessage(preKeyMsg, aliceAddr, bobAddr,
 		bob.sessionStore, bob.identityStore,
 		bob.preKeyStore, bob.signedPreKeyStore, bob.kyberPreKeyStore)
 	if err != nil {
@@ -254,7 +254,7 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 	}
 
 	// F3: Bob replies — encrypts "world" → SignalMessage (ratchet advanced)
-	ciphertext2, err := Encrypt([]byte("world"), aliceAddr, bob.sessionStore, bob.identityStore, time.Now())
+	ciphertext2, err := Encrypt([]byte("world"), aliceAddr, bobAddr, bob.sessionStore, bob.identityStore, time.Now())
 	if err != nil {
 		t.Fatalf("Encrypt reply: %v", err)
 	}
@@ -280,7 +280,7 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 	}
 	defer signalMsg.Destroy()
 
-	plaintext2, err := DecryptMessage(signalMsg, bobAddr, alice.sessionStore, alice.identityStore)
+	plaintext2, err := DecryptMessage(signalMsg, bobAddr, aliceAddr, alice.sessionStore, alice.identityStore)
 	if err != nil {
 		t.Fatalf("DecryptMessage: %v", err)
 	}
@@ -310,7 +310,7 @@ func TestMultiMessageExchange(t *testing.T) {
 	bobBundle := bob.buildPreKeyBundle(t)
 	defer bobBundle.Destroy()
 
-	err = ProcessPreKeyBundle(bobBundle, bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	err = ProcessPreKeyBundle(bobBundle, bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatalf("ProcessPreKeyBundle: %v", err)
 	}
@@ -320,7 +320,7 @@ func TestMultiMessageExchange(t *testing.T) {
 		sender, receiver *party, isFirst bool) {
 		t.Helper()
 
-		ct, err := Encrypt([]byte(msg), receiverAddr, sender.sessionStore, sender.identityStore, time.Now())
+		ct, err := Encrypt([]byte(msg), receiverAddr, senderAddr, sender.sessionStore, sender.identityStore, time.Now())
 		if err != nil {
 			t.Fatalf("Encrypt %q: %v", msg, err)
 		}
@@ -338,7 +338,7 @@ func TestMultiMessageExchange(t *testing.T) {
 				t.Fatalf("DeserializePreKeySignalMessage %q: %v", msg, err)
 			}
 			defer preKeyMsg.Destroy()
-			plaintext, err = DecryptPreKeyMessage(preKeyMsg, senderAddr,
+			plaintext, err = DecryptPreKeyMessage(preKeyMsg, senderAddr, receiverAddr,
 				receiver.sessionStore, receiver.identityStore,
 				receiver.preKeyStore, receiver.signedPreKeyStore, receiver.kyberPreKeyStore)
 			if err != nil {
@@ -350,7 +350,7 @@ func TestMultiMessageExchange(t *testing.T) {
 				t.Fatalf("DeserializeSignalMessage %q: %v", msg, err)
 			}
 			defer signalMsg.Destroy()
-			plaintext, err = DecryptMessage(signalMsg, senderAddr,
+			plaintext, err = DecryptMessage(signalMsg, senderAddr, receiverAddr,
 				receiver.sessionStore, receiver.identityStore)
 			if err != nil {
 				t.Fatalf("DecryptMessage %q: %v", msg, err)
@@ -370,4 +370,14 @@ func TestMultiMessageExchange(t *testing.T) {
 	sendAndReceive("message 3", aliceAddr, bobAddr, alice, bob, false)
 	// Bob → Alice (Whisper)
 	sendAndReceive("message 4", bobAddr, aliceAddr, bob, alice, false)
+}
+
+func testLocalAddress(t *testing.T) *Address {
+	t.Helper()
+	addr, err := NewAddress("+31600000001", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(addr.Destroy)
+	return addr
 }

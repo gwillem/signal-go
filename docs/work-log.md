@@ -11,3 +11,9 @@
 - Baseline `make test` passed. The old Linux build invoked Homebrew and the release recipe used nightly cbindgen. The new source includes a generated header and pins Rust 1.98.1.
 - Committed libsignal-bin 494d66a locally with a two-platform workflow, source lock, checksum manifest and build-only default. actionlint passed. The first Linux build exposed a missing google/protobuf/duration.proto, fixed by installing libprotobuf-dev.
 - Added the repository skill and release instructions. The skill passed quick_validate.py. GitHub Actions and publication remain deliberately unrun.
+
+## 2026-12-26 · FFI port
+
+- Built the v0.110.0 static archive on Linux amd64 musl. Ported string, fixed-array, identity key pair and session calls. Updated tests to pass both peers. C now checks the callback initializers against the header.
+- The first upgraded test exposed an unpinned Go pointer in callback context setup. Moved cgo.Handle storage to C-owned memory. All packages passed `make test` after that correction.
+- Audited the upstream Swift CDSI ownership rules, freed transferred entry lists, and handled late lookup results. Started a second native build through the updated Makefile for a clean test run.

@@ -161,7 +161,7 @@ func TestEndToEndMessageRoundtrip(t *testing.T) {
 	defer bobAddr.Destroy()
 
 	now := time.Now()
-	if err := libsignal.ProcessPreKeyBundle(bundle, bobAddr, aliceSessionStore, aliceIdentityStore, now); err != nil {
+	if err := libsignal.ProcessPreKeyBundle(bundle, bobAddr, testAddress(t, "alice-aci", 1), aliceSessionStore, aliceIdentityStore, now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -184,7 +184,7 @@ func TestEndToEndMessageRoundtrip(t *testing.T) {
 	paddedContent := padMessage(contentBytes)
 
 	// Encrypt.
-	ciphertext, err := libsignal.Encrypt(paddedContent, bobAddr, aliceSessionStore, aliceIdentityStore, now)
+	ciphertext, err := libsignal.Encrypt(paddedContent, bobAddr, testAddress(t, "alice-aci", 1), aliceSessionStore, aliceIdentityStore, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestEndToEndMessageRoundtrip(t *testing.T) {
 	defer preKeyMsg.Destroy()
 
 	plaintext, err := libsignal.DecryptPreKeyMessage(
-		preKeyMsg, aliceAddr,
+		preKeyMsg, aliceAddr, bobAddr,
 		bobSessionStore, bobIdentityStore,
 		bobPreKeyStore, bobSignedPreKeyStore, bobKyberPreKeyStore,
 	)
@@ -300,7 +300,7 @@ func TestEndToEndWithoutPaddingFails(t *testing.T) {
 	defer bobAddr.Destroy()
 
 	now := time.Now()
-	libsignal.ProcessPreKeyBundle(bundle, bobAddr, aliceSessionStore, aliceIdentityStore, now)
+	libsignal.ProcessPreKeyBundle(bundle, bobAddr, testAddress(t, "alice-aci", 1), aliceSessionStore, aliceIdentityStore, now)
 
 	// Alice sends WITHOUT padding (the bug).
 	messageText := "Hello Bob!"
@@ -314,7 +314,7 @@ func TestEndToEndWithoutPaddingFails(t *testing.T) {
 	contentBytes, _ := pb.Marshal(content)
 
 	// NO PADDING - this is the bug
-	ciphertext, _ := libsignal.Encrypt(contentBytes, bobAddr, aliceSessionStore, aliceIdentityStore, now)
+	ciphertext, _ := libsignal.Encrypt(contentBytes, bobAddr, testAddress(t, "alice-aci", 1), aliceSessionStore, aliceIdentityStore, now)
 	defer ciphertext.Destroy()
 	ctBytes, _ := ciphertext.Serialize()
 
@@ -326,7 +326,7 @@ func TestEndToEndWithoutPaddingFails(t *testing.T) {
 	defer preKeyMsg.Destroy()
 
 	plaintext, err := libsignal.DecryptPreKeyMessage(
-		preKeyMsg, aliceAddr,
+		preKeyMsg, aliceAddr, bobAddr,
 		bobSessionStore, bobIdentityStore,
 		bobPreKeyStore, bobSignedPreKeyStore, bobKyberPreKeyStore,
 	)
@@ -347,4 +347,14 @@ func TestEndToEndWithoutPaddingFails(t *testing.T) {
 	// expect the padding format. This test documents the requirement.
 	t.Logf("Without padding: plaintext=%d bytes, parse error=%v", len(plaintext), err)
 	t.Logf("With padding would be: %d bytes", len(padMessage(contentBytes)))
+}
+
+func testAddress(t *testing.T, name string, device uint32) *libsignal.Address {
+	t.Helper()
+	addr, err := libsignal.NewAddress(name, device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(addr.Destroy)
+	return addr
 }

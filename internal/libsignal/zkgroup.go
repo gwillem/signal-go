@@ -2,7 +2,6 @@ package libsignal
 
 /*
 #include "libsignal-ffi.h"
-#include "bridge.h"
 */
 import "C"
 import (
@@ -31,7 +30,7 @@ func (g GroupIdentifier) String() string {
 
 // DeriveGroupSecretParams derives GroupSecretParams from a GroupMasterKey.
 func DeriveGroupSecretParams(masterKey GroupMasterKey) (GroupSecretParams, error) {
-	var out [289]C.uchar
+	var out C.SignalType_FixedArray289_uint8_t
 	masterKeyPtr := (*[32]C.uchar)(unsafe.Pointer(&masterKey[0]))
 
 	if err := wrapError(C.signal_group_secret_params_derive_from_master_key(&out, masterKeyPtr)); err != nil {
@@ -47,7 +46,7 @@ func DeriveGroupSecretParams(masterKey GroupMasterKey) (GroupSecretParams, error
 
 // GetPublicParams extracts the public params from secret params.
 func (p GroupSecretParams) GetPublicParams() (GroupPublicParams, error) {
-	var out [97]C.uchar
+	var out C.SignalType_FixedArray97_uint8_t
 	paramsPtr := (*[289]C.uchar)(unsafe.Pointer(&p[0]))
 
 	if err := wrapError(C.signal_group_secret_params_get_public_params(&out, paramsPtr)); err != nil {
@@ -63,7 +62,7 @@ func (p GroupSecretParams) GetPublicParams() (GroupPublicParams, error) {
 
 // GetMasterKey extracts the master key from secret params.
 func (p GroupSecretParams) GetMasterKey() (GroupMasterKey, error) {
-	var out [32]C.uchar
+	var out C.SignalType_FixedArray32_uint8_t
 	paramsPtr := (*[289]C.uchar)(unsafe.Pointer(&p[0]))
 
 	if err := wrapError(C.signal_group_secret_params_get_master_key(&out, paramsPtr)); err != nil {
@@ -79,7 +78,7 @@ func (p GroupSecretParams) GetMasterKey() (GroupMasterKey, error) {
 
 // GetGroupIdentifier derives the group identifier from public params.
 func (p GroupPublicParams) GetGroupIdentifier() (GroupIdentifier, error) {
-	var out [32]C.uint8_t
+	var out C.SignalType_FixedArray32_uint8_t
 	paramsPtr := (*[97]C.uchar)(unsafe.Pointer(&p[0]))
 
 	if err := wrapError(C.signal_group_public_params_get_group_identifier(&out, paramsPtr)); err != nil {
@@ -111,7 +110,7 @@ func (p GroupSecretParams) DecryptServiceID(ciphertext [65]byte) ([17]byte, erro
 	var out [17]byte
 	paramsPtr := (*[289]C.uchar)(unsafe.Pointer(&p[0]))
 	ciphertextPtr := (*[65]C.uchar)(unsafe.Pointer(&ciphertext[0]))
-	if err := wrapError(C.signal_group_secret_params_decrypt_service_id(C.as_mut_service_id(unsafe.Pointer(&out[0])), paramsPtr, ciphertextPtr)); err != nil {
+	if err := wrapError(C.signal_group_secret_params_decrypt_service_id((*C.SignalType_FixedArray17_uint8_t)(unsafe.Pointer(&out[0])), paramsPtr, ciphertextPtr)); err != nil {
 		return [17]byte{}, fmt.Errorf("decrypt service id: %w", err)
 	}
 
@@ -123,10 +122,10 @@ func (p GroupSecretParams) DecryptServiceID(ciphertext [65]byte) ([17]byte, erro
 // The serviceID is the 17-byte decrypted service ID of the member.
 // Returns the 32-byte profile key.
 func (p GroupSecretParams) DecryptProfileKey(ciphertext [65]byte, serviceID [17]byte) ([32]byte, error) {
-	var out [32]C.uchar
+	var out C.SignalType_FixedArray32_uint8_t
 	paramsPtr := (*[289]C.uchar)(unsafe.Pointer(&p[0]))
 	ciphertextPtr := (*[65]C.uchar)(unsafe.Pointer(&ciphertext[0]))
-	if err := wrapError(C.signal_group_secret_params_decrypt_profile_key(&out, paramsPtr, ciphertextPtr, C.as_service_id(unsafe.Pointer(&serviceID[0])))); err != nil {
+	if err := wrapError(C.signal_group_secret_params_decrypt_profile_key(&out, paramsPtr, ciphertextPtr, (*[17]C.uint8_t)(unsafe.Pointer(&serviceID[0])))); err != nil {
 		return [32]byte{}, fmt.Errorf("decrypt profile key: %w", err)
 	}
 

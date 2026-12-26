@@ -30,13 +30,13 @@ func wrapError(err *C.SignalFfiError) error {
 
 	code := C.signal_error_get_type(err)
 
-	var msgPtr *C.char
-	// v0.87.0 changed the signature and now this can return an error too.
-	// We ignore the error from get_message since we already have an error.
-	_ = C.signal_error_get_message(&msgPtr, C.SignalUnwindSafeArgSignalFfiError(err))
+	var msgPtr C.SignalCStringPtr
+	if detailErr := C.signal_error_get_message(&msgPtr, err); detailErr != nil {
+		C.signal_error_free(detailErr)
+	}
 	var msg string
 	if msgPtr != nil {
-		msg = C.GoString(msgPtr)
+		msg = C.GoString((*C.char)(unsafe.Pointer(msgPtr)))
 		C.signal_free_string(msgPtr)
 	}
 
@@ -46,7 +46,7 @@ func wrapError(err *C.SignalFfiError) error {
 // freeOwnedBuffer copies data from a SignalOwnedBuffer into a Go byte slice
 // and frees the C-allocated memory.
 func freeOwnedBuffer(buf C.SignalOwnedBuffer) []byte {
-	if buf.base == nil || buf.length == 0 {
+	if buf.base == nil {
 		return nil
 	}
 	data := C.GoBytes(unsafe.Pointer(buf.base), C.int(buf.length))

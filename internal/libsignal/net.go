@@ -2,6 +2,7 @@ package libsignal
 
 /*
 #include "libsignal-ffi.h"
+#include <stdlib.h>
 */
 import "C"
 import "unsafe"
@@ -57,7 +58,7 @@ func NewConnectionManager(env uint8, userAgent string) (*ConnectionManager, erro
 	if err := wrapError(C.signal_connection_manager_new(
 		&out,
 		C.uint8_t(env),
-		cAgent,
+		(*C.int8_t)(unsafe.Pointer(cAgent)),
 		configMap,
 		C.uint8_t(BuildVariantProduction),
 	)); err != nil {

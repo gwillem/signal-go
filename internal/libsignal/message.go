@@ -130,7 +130,7 @@ func (m *PreKeySignalMessage) IdentityKey() (*PublicKey, error) {
 
 // SignalMessage wraps a regular signal message (after session is established).
 type SignalMessage struct {
-	ptr *C.SignalMessage
+	ptr *C.SignalSignalMessage
 }
 
 // DeserializeSignalMessage reconstructs from serialized form.

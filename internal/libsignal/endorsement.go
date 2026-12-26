@@ -2,7 +2,6 @@ package libsignal
 
 /*
 #include "libsignal-ffi.h"
-#include "bridge.h"
 */
 import "C"
 import (
@@ -46,7 +45,7 @@ func ReceiveEndorsements(
 		&out,
 		borrowedBuffer(responseBytes),
 		borrowedBuffer(groupMembers),
-		C.as_service_id(unsafe.Pointer(&localUser[0])),
+		(*[17]C.uint8_t)(unsafe.Pointer(&localUser[0])),
 		C.uint64_t(now),
 		paramsPtr,
 		C.SignalConstPointerServerPublicParams(serverPublicParams.ptr),

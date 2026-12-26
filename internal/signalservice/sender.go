@@ -224,6 +224,11 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 	paddedContent []byte, senderCert *libsignal.SenderCertificate, accessKey []byte,
 	deviceIDs []int, timestamp uint64,
 ) error {
+	local, err := libsignal.NewAddress(snd.localACI, uint32(snd.localDeviceID))
+	if err != nil {
+		return fmt.Errorf("local address: %w", err)
+	}
+	defer local.Destroy()
 	now := time.Now()
 
 	var messages []outgoingMessage
@@ -264,7 +269,7 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 				return fmt.Errorf("sealed sender: build pre-key bundle: %w", err)
 			}
 
-			if err := libsignal.ProcessPreKeyBundle(bundle, addr, snd.cryptoStore, snd.cryptoStore, now); err != nil {
+			if err := libsignal.ProcessPreKeyBundle(bundle, addr, local, snd.cryptoStore, snd.cryptoStore, now); err != nil {
 				bundle.Destroy()
 				addr.Destroy()
 				return fmt.Errorf("sealed sender: process pre-key bundle: %w", err)
@@ -281,7 +286,7 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 		}
 
 		// Encrypt the inner message
-		ciphertext, err := libsignal.Encrypt(paddedContent, addr, snd.cryptoStore, snd.cryptoStore, now)
+		ciphertext, err := libsignal.Encrypt(paddedContent, addr, local, snd.cryptoStore, snd.cryptoStore, now)
 		if err != nil {
 			addr.Destroy()
 			return fmt.Errorf("sealed sender: encrypt: %w", err)

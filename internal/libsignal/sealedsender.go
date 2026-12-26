@@ -57,7 +57,7 @@ func (sc *SenderCertificate) Destroy() {
 
 // SenderUUID returns the sender's UUID from the certificate.
 func (sc *SenderCertificate) SenderUUID() (string, error) {
-	var out *C.char
+	var out C.SignalCStringPtr
 	cPtr := C.SignalConstPointerSenderCertificate{raw: sc.ptr}
 	if err := wrapError(C.signal_sender_certificate_get_sender_uuid(&out, cPtr)); err != nil {
 		return "", err
@@ -65,14 +65,14 @@ func (sc *SenderCertificate) SenderUUID() (string, error) {
 	if out == nil {
 		return "", nil
 	}
-	s := C.GoString(out)
+	s := C.GoString((*C.char)(unsafe.Pointer(out)))
 	C.signal_free_string(out)
 	return s, nil
 }
 
 // SenderE164 returns the sender's phone number from the certificate (may be empty).
 func (sc *SenderCertificate) SenderE164() (string, error) {
-	var out *C.char
+	var out C.SignalCStringPtr
 	cPtr := C.SignalConstPointerSenderCertificate{raw: sc.ptr}
 	if err := wrapError(C.signal_sender_certificate_get_sender_e164(&out, cPtr)); err != nil {
 		return "", err
@@ -80,7 +80,7 @@ func (sc *SenderCertificate) SenderE164() (string, error) {
 	if out == nil {
 		return "", nil
 	}
-	s := C.GoString(out)
+	s := C.GoString((*C.char)(unsafe.Pointer(out)))
 	C.signal_free_string(out)
 	return s, nil
 }
@@ -221,8 +221,8 @@ func NewSenderCertificate(
 
 	if err := wrapError(C.signal_sender_certificate_new(
 		&out,
-		cSenderUUID,
-		cSenderE164,
+		(*C.int8_t)(unsafe.Pointer(cSenderUUID)),
+		(*C.int8_t)(unsafe.Pointer(cSenderE164)),
 		C.uint32_t(senderDeviceID),
 		cSenderKey,
 		C.uint64_t(expiration),

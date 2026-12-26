@@ -49,12 +49,12 @@ func TestSendRetryReceipt(t *testing.T) {
 	}
 	defer bundle.Destroy()
 
-	if err := libsignal.ProcessPreKeyBundle(bundle, bobAddr, st, st, time.Now()); err != nil {
+	if err := libsignal.ProcessPreKeyBundle(bundle, bobAddr, testAddress(t, "alice-aci", 1), st, st, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
 	// Encrypt a message to create realistic ciphertext for the DEM.
-	ct, err := libsignal.Encrypt([]byte("hello"), bobAddr, st, st, time.Now())
+	ct, err := libsignal.Encrypt([]byte("hello"), bobAddr, testAddress(t, "alice-aci", 1), st, st, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestHandleRetryReceipt(t *testing.T) {
 	}
 	defer bundle.Destroy()
 
-	if err := libsignal.ProcessPreKeyBundle(bundle, requesterAddr, st, st, time.Now()); err != nil {
+	if err := libsignal.ProcessPreKeyBundle(bundle, requesterAddr, testAddress(t, "alice-aci", 1), st, st, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 

@@ -17,7 +17,7 @@ func NewAddress(name string, deviceID uint32) (*Address, error) {
 	var out C.SignalMutPointerProtocolAddress
 	cName := C.CString(name)
 	defer C.free(unsafe.Pointer(cName))
-	if err := wrapError(C.signal_address_new(&out, cName, C.uint32_t(deviceID))); err != nil {
+	if err := wrapError(C.signal_address_new(&out, (*C.int8_t)(unsafe.Pointer(cName)), C.uint32_t(deviceID))); err != nil {
 		return nil, err
 	}
 	return &Address{ptr: out.raw}, nil
@@ -25,12 +25,12 @@ func NewAddress(name string, deviceID uint32) (*Address, error) {
 
 // Name returns the address name (e.g. phone number or UUID).
 func (a *Address) Name() (string, error) {
-	var out *C.char
+	var out C.SignalCStringPtr
 	cPtr := C.SignalConstPointerProtocolAddress{raw: a.ptr}
 	if err := wrapError(C.signal_address_get_name(&out, cPtr)); err != nil {
 		return "", err
 	}
-	name := C.GoString(out)
+	name := C.GoString((*C.char)(unsafe.Pointer(out)))
 	C.signal_free_string(out)
 	return name, nil
 }

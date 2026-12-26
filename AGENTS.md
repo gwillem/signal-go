@@ -62,9 +62,8 @@ These mistakes have caused bugs in the past:
 ## Prerequisites
 
 - Go 1.25+
-- Rust nightly toolchain (`rustup install nightly`)
-- cbindgen (`cargo install cbindgen`)
-- libsignal source is included as a git submodule at `build/libsignal/` (pinned to v0.87.4)
+- Rust via rustup using the pinned `build/libsignal/rust-toolchain` and upstream FFI header. See `docs/building.md`.
+- libsignal source is included as a git submodule at `build/libsignal/` (pinned to v0.110.0)
 
 ## Building
 

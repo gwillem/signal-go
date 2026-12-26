@@ -97,14 +97,14 @@ func TestSealedSenderEncryptDecrypt(t *testing.T) {
 	bobBundle := bob.buildPreKeyBundle(t)
 	defer bobBundle.Destroy()
 
-	err = ProcessPreKeyBundle(bobBundle, bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	err = ProcessPreKeyBundle(bobBundle, bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatalf("ProcessPreKeyBundle: %v", err)
 	}
 
 	// 4. Alice encrypts inner message.
 	plaintext := []byte("hello from sealed sender!")
-	ciphertext, err := Encrypt(plaintext, bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	ciphertext, err := Encrypt(plaintext, bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatalf("Encrypt: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestSealedSenderEncryptDecrypt(t *testing.T) {
 	}
 	defer preKeyMsg.Destroy()
 
-	decrypted, err := DecryptPreKeyMessage(preKeyMsg, aliceAddr,
+	decrypted, err := DecryptPreKeyMessage(preKeyMsg, aliceAddr, bobAddr,
 		bob.sessionStore, bob.identityStore,
 		bob.preKeyStore, bob.signedPreKeyStore, bob.kyberPreKeyStore)
 	if err != nil {
@@ -260,11 +260,11 @@ func TestSealedSenderWrongIdentityKey(t *testing.T) {
 	// Establish session with bob's CORRECT identity.
 	bobBundle := bob.buildPreKeyBundle(t)
 	defer bobBundle.Destroy()
-	ProcessPreKeyBundle(bobBundle, bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	ProcessPreKeyBundle(bobBundle, bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now())
 
 	// Encrypt for bob's CORRECT identity.
 	plaintext := []byte("test message")
-	ciphertext, _ := Encrypt(plaintext, bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	ciphertext, _ := Encrypt(plaintext, bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now())
 	defer ciphertext.Destroy()
 
 	usmc, _ := NewUnidentifiedSenderMessageContent(ciphertext, senderCert, ContentHintDefault, nil)

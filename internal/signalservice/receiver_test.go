@@ -217,7 +217,7 @@ func setupAliceAndBob(t *testing.T) (bobStore *store.Store, senderACI string, en
 	}
 	defer bundle.Destroy()
 
-	if err := libsignal.ProcessPreKeyBundle(bundle, bobAddr, aliceSessionStore, aliceIdentityStore, time.Now()); err != nil {
+	if err := libsignal.ProcessPreKeyBundle(bundle, bobAddr, testAddress(t, "alice-aci", 1), aliceSessionStore, aliceIdentityStore, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -243,7 +243,7 @@ func setupAliceAndBob(t *testing.T) (bobStore *store.Store, senderACI string, en
 		}
 		defer addr.Destroy()
 
-		ciphertext, err := libsignal.Encrypt(contentBytes, addr, aliceSessionStore, aliceIdentityStore, time.Now())
+		ciphertext, err := libsignal.Encrypt(contentBytes, addr, testAddress(t, "alice-aci", 1), aliceSessionStore, aliceIdentityStore, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -346,9 +346,11 @@ func newTestReceiver(t *testing.T, data receiverDataStore, crypto cryptoStore, d
 		dataStore:   data,
 		cryptoStore: crypto,
 		debugDir:    debugDir,
-		localACI:    "bob-aci",
+		localACI:    "bob-aci", localDeviceID: 2,
 		// No-op callbacks for tests that don't exercise retry receipts.
-		sendRetryReceipt:   func(ctx context.Context, senderACI string, senderDevice uint32, content []byte, msgType uint8, timestamp uint64) error { return nil },
+		sendRetryReceipt: func(ctx context.Context, senderACI string, senderDevice uint32, content []byte, msgType uint8, timestamp uint64) error {
+			return nil
+		},
 		handleRetryReceipt: func(ctx context.Context, requesterACI string, requesterDevice uint32) error { return nil },
 		getProfile:         func(ctx context.Context, aci string, profileKey []byte) (*profileResponse, error) { return nil, nil },
 		fetchGroupDetails:  func(ctx context.Context, group *store.Group) error { return nil },
@@ -591,7 +593,7 @@ func TestReceiveCiphertextMessage(t *testing.T) {
 	}
 	defer preKeyMsg.Destroy()
 
-	_, err = libsignal.DecryptPreKeyMessage(preKeyMsg, aliceAddr, bobStore, bobStore, bobStore, bobStore, bobStore)
+	_, err = libsignal.DecryptPreKeyMessage(preKeyMsg, aliceAddr, testAddress(t, "bob-aci", 2), bobStore, bobStore, bobStore, bobStore, bobStore)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -181,6 +181,11 @@ func (snd *Sender) encryptAndSendWithTimestamp(ctx context.Context, recipient st
 
 // encryptAndSendWithIdentity performs a single encrypt-and-send attempt using the given identity store.
 func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient string, contentBytes []byte, deviceIDs []int, timestamp uint64, identityStore libsignal.IdentityKeyStore) error {
+	local, err := libsignal.NewAddress(snd.localACI, uint32(snd.localDeviceID))
+	if err != nil {
+		return fmt.Errorf("local address: %w", err)
+	}
+	defer local.Destroy()
 	now := time.Now()
 
 	// Add Signal transport padding before encryption.
@@ -233,7 +238,7 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 				return fmt.Errorf("send: build pre-key bundle for device %d: %w", deviceID, err)
 			}
 
-			if err := libsignal.ProcessPreKeyBundle(bundle, addr, snd.cryptoStore, identityStore, now); err != nil {
+			if err := libsignal.ProcessPreKeyBundle(bundle, addr, local, snd.cryptoStore, identityStore, now); err != nil {
 				bundle.Destroy()
 				addr.Destroy()
 				return fmt.Errorf("send: process pre-key bundle for device %d: %w", deviceID, err)
@@ -250,7 +255,7 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 			registrationID = int(regID)
 		}
 
-		ciphertext, err := libsignal.Encrypt(paddedContent, addr, snd.cryptoStore, identityStore, now)
+		ciphertext, err := libsignal.Encrypt(paddedContent, addr, local, snd.cryptoStore, identityStore, now)
 		addr.Destroy()
 		if err != nil {
 			return fmt.Errorf("send: encrypt for device %d: %w", deviceID, err)

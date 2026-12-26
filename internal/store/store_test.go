@@ -218,7 +218,7 @@ func TestSessionStore(t *testing.T) {
 	defer bundle.Destroy()
 
 	now := time.Now()
-	if err := libsignal.ProcessPreKeyBundle(bundle, addr, memSession, memIdentity, now); err != nil {
+	if err := libsignal.ProcessPreKeyBundle(bundle, addr, testLocalAddress(t), memSession, memIdentity, now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -606,7 +606,7 @@ func TestArchiveSession(t *testing.T) {
 	}
 	defer bundle.Destroy()
 
-	if err := libsignal.ProcessPreKeyBundle(bundle, addr, memSession, memIdentity, time.Now()); err != nil {
+	if err := libsignal.ProcessPreKeyBundle(bundle, addr, testLocalAddress(t), memSession, memIdentity, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -722,4 +722,14 @@ func TestKyberPreKeyStore(t *testing.T) {
 	if err := s.MarkKyberPreKeyUsed(1, 0, nil); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func testLocalAddress(t *testing.T) *libsignal.Address {
+	t.Helper()
+	addr, err := libsignal.NewAddress("+31600000001", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(addr.Destroy)
+	return addr
 }

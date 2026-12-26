@@ -24,12 +24,13 @@ import (
 // enrichment, and retry receipts. It is created by Service.ReceiveMessages and
 // operates against interfaces to enable testing with mocks.
 type Receiver struct {
-	dataStore   receiverDataStore
-	cryptoStore cryptoStore
-	logger      *log.Logger
-	debugDir    string
-	localACI    string
-	tlsConfig   *tls.Config
+	dataStore     receiverDataStore
+	cryptoStore   cryptoStore
+	logger        *log.Logger
+	debugDir      string
+	localACI      string
+	localDeviceID int
+	tlsConfig     *tls.Config
 
 	// Callbacks for cross-boundary operations (provided by Service).
 	sendRetryReceipt   func(ctx context.Context, senderACI string, senderDevice uint32, content []byte, msgType uint8, timestamp uint64) error
@@ -81,11 +82,11 @@ func (s *Service) ReceiveMessages(ctx context.Context) iter.Seq2[Message, error]
 		logf(s.logger, "connected, waiting for messages")
 
 		r := &Receiver{
-			dataStore:          s.store,
-			cryptoStore:        s.store,
-			logger:             s.logger,
-			debugDir:           s.debugDir,
-			localACI:           s.localACI,
+			dataStore:   s.store,
+			cryptoStore: s.store,
+			logger:      s.logger,
+			debugDir:    s.debugDir,
+			localACI:    s.localACI, localDeviceID: s.localDeviceID,
 			tlsConfig:          s.tlsConfig,
 			sendRetryReceipt:   s.sendRetryReceipt,
 			handleRetryReceipt: s.handleRetryReceipt,
@@ -202,11 +203,20 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 		return r.handlePlaintextContent(ctx, content, senderACI, senderDevice)
 	}
 
+	localID := r.localACI
+	if strings.HasPrefix(destServiceID, "PNI:") {
+		localID = destServiceID
+	}
+	local, err := libsignal.NewAddress(localID, uint32(r.localDeviceID))
+	if err != nil {
+		return nil, fmt.Errorf("local address: %w", err)
+	}
+	defer local.Destroy()
 	var plaintext []byte
 
 	switch envType {
 	case proto.Envelope_UNIDENTIFIED_SENDER:
-		pt, aci, dev, msg, err := r.decryptSealedSender(ctx, content, &env, identityStore)
+		pt, aci, dev, msg, err := r.decryptSealedSender(ctx, content, &env, local, identityStore)
 		if err != nil {
 			return nil, err
 		}
@@ -216,7 +226,7 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 		plaintext, senderACI, senderDevice = pt, aci, dev
 
 	case proto.Envelope_PREKEY_BUNDLE, proto.Envelope_CIPHERTEXT:
-		pt, err := r.decryptCiphertextOrPreKey(envType, content, senderACI, senderDevice, identityStore)
+		pt, err := r.decryptCiphertextOrPreKey(envType, content, senderACI, senderDevice, local, identityStore)
 		if err != nil {
 			return nil, err
 		}
@@ -348,7 +358,7 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 // decryptSealedSender decrypts a sealed sender (UNIDENTIFIED_SENDER) envelope.
 // Returns decrypted plaintext, sender ACI, sender device, and optionally a Message
 // if the inner content was plaintext (retry receipt) handled inline.
-func (r *Receiver) decryptSealedSender(ctx context.Context, content []byte, env *proto.Envelope, identityStore libsignal.IdentityKeyStore) ([]byte, string, uint32, *Message, error) {
+func (r *Receiver) decryptSealedSender(ctx context.Context, content []byte, env *proto.Envelope, local *libsignal.Address, identityStore libsignal.IdentityKeyStore) ([]byte, string, uint32, *Message, error) {
 	logf(r.logger, "decrypting sealed sender message (version byte=0x%02x, len=%d)", content[0], len(content))
 
 	// Log identity key fingerprint for debugging sealed sender decryption failures.
@@ -430,7 +440,7 @@ func (r *Receiver) decryptSealedSender(ctx context.Context, content []byte, env 
 			return nil, "", 0, nil, fmt.Errorf("sealed sender deserialize pre-key: %w", err)
 		}
 		defer preKeyMsg.Destroy()
-		plaintext, err = libsignal.DecryptPreKeyMessage(preKeyMsg, addr, st, identityStore, st, st, st)
+		plaintext, err = libsignal.DecryptPreKeyMessage(preKeyMsg, addr, local, st, identityStore, st, st, st)
 		if err != nil {
 			r.sendRetryReceiptAsync(ctx, senderACI, senderDevice, innerContent, msgType, env.GetTimestamp())
 			return nil, "", 0, nil, fmt.Errorf("sealed sender decrypt pre-key: %w", err)
@@ -444,7 +454,7 @@ func (r *Receiver) decryptSealedSender(ctx context.Context, content []byte, env 
 			return nil, "", 0, nil, fmt.Errorf("sealed sender deserialize whisper: %w", err)
 		}
 		defer sigMsg.Destroy()
-		plaintext, err = libsignal.DecryptMessage(sigMsg, addr, st, identityStore)
+		plaintext, err = libsignal.DecryptMessage(sigMsg, addr, local, st, identityStore)
 		if err != nil {
 			r.sendRetryReceiptAsync(ctx, senderACI, senderDevice, innerContent, msgType, env.GetTimestamp())
 			return nil, "", 0, nil, fmt.Errorf("sealed sender decrypt whisper: %w", err)
@@ -471,7 +481,7 @@ func (r *Receiver) decryptSealedSender(ctx context.Context, content []byte, env 
 }
 
 // decryptCiphertextOrPreKey decrypts a PREKEY_BUNDLE or CIPHERTEXT envelope.
-func (r *Receiver) decryptCiphertextOrPreKey(envType proto.Envelope_Type, content []byte, senderACI string, senderDevice uint32, identityStore libsignal.IdentityKeyStore) ([]byte, error) {
+func (r *Receiver) decryptCiphertextOrPreKey(envType proto.Envelope_Type, content []byte, senderACI string, senderDevice uint32, local *libsignal.Address, identityStore libsignal.IdentityKeyStore) ([]byte, error) {
 	addr, err := libsignal.NewAddress(senderACI, senderDevice)
 	if err != nil {
 		return nil, fmt.Errorf("create address: %w", err)
@@ -499,7 +509,7 @@ func (r *Receiver) decryptCiphertextOrPreKey(envType proto.Envelope_Type, conten
 			logf(r.logger, "pre-key message version=%d", version)
 		}
 
-		return libsignal.DecryptPreKeyMessage(preKeyMsg, addr, st, identityStore, st, st, st)
+		return libsignal.DecryptPreKeyMessage(preKeyMsg, addr, local, st, identityStore, st, st, st)
 
 	case proto.Envelope_CIPHERTEXT:
 		logf(r.logger, "decrypting ciphertext message")
@@ -509,7 +519,7 @@ func (r *Receiver) decryptCiphertextOrPreKey(envType proto.Envelope_Type, conten
 		}
 		defer sigMsg.Destroy()
 
-		return libsignal.DecryptMessage(sigMsg, addr, st, identityStore)
+		return libsignal.DecryptMessage(sigMsg, addr, local, st, identityStore)
 
 	default:
 		return nil, fmt.Errorf("unexpected envelope type: %v", envType)

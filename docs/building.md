@@ -1,28 +1,25 @@
-# Building from source
+# Building
 
-## Prerequisites
+Use Go 1.25.5+ with CGO, a C/C++ toolchain, CMake, Git, protobuf
+compiler and headers, Clang and rustup. The submodule pins the Rust compiler
+and supplies the generated C header. Run the following from the repo root.
 
-- Go 1.25+
-- Rust nightly (`rustup install nightly-2025-09-24`)
-- cbindgen (`cargo install cbindgen`)
-- Native target: `rustup target add aarch64-apple-darwin --toolchain nightly-2025-09-24`
-
-## Build & test
-
-```bash
-git submodule update --init   # fetch libsignal source (first time only)
-make deps                     # builds libsignal_ffi.a + generates headers (native platform)
-make test                     # runs tests with correct CGO flags
+```sh
+git submodule update --init build/libsignal
+# Linux amd64
+sudo apt-get install build-essential cmake clang libclang-dev musl-tools protobuf-compiler libprotobuf-dev
+rustup toolchain install "$(cat build/libsignal/rust-toolchain)" --profile minimal --target x86_64-unknown-linux-musl
+# On macOS ARM64 use brew install cmake protobuf and the aarch64-apple-darwin target instead.
+make deps
+make test
 ```
 
-## Cross-compile for Linux (static)
+For macOS to Linux cross builds install Homebrew musl-cross, add the Linux
+Rust target and run `make deps-linux-amd64`. Native Linux uses musl-gcc and
+g++. The macOS deployment target is 14.0.
 
-Requires [musl-cross](https://github.com/FiloSottile/homebrew-musl-cross) on macOS:
-
-```bash
-brew install FiloSottile/musl-cross/musl-cross
-rustup target add x86_64-unknown-linux-musl --toolchain nightly-2025-09-24
-make deps-linux-amd64
-CGO_ENABLED=1 CC=x86_64-linux-musl-gcc GOOS=linux GOARCH=amd64 \
-  go build -ldflags '-extldflags "-static"' -o sgnl-linux ./cmd/sgnl
-```
+After the matching release is published, `make deps-download` downloads
+both archives and the C header and checks SHA256SUMS before installing.
+The checksum file is from the same release and checks transfer integrity.
+Use the source build for unpublished versions. Use `make test TEST_FLAGS=-race`
+for race detection.

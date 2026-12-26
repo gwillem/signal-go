@@ -20,7 +20,7 @@ int bridge_store_session(void *ctx, SignalMutPointerProtocolAddress address, Sig
 }
 
 // Identity key store
-int bridge_get_identity_key_pair(void *ctx, SignalMutPointerPrivateKey *keyp) {
+int bridge_get_identity_key_pair(void *ctx, SignalPairOfMutPointerPrivateKeyMutPointerPublicKey *keyp) {
     return goGetIdentityKeyPair(ctx, keyp);
 }
 int bridge_get_local_registration_id(void *ctx, uint32_t *idp) {

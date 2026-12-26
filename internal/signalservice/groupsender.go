@@ -22,10 +22,10 @@ import (
 // operates against store interfaces and uses callbacks for HTTP operations
 // and cross-boundary Sender operations.
 type GroupSender struct {
-	dataStore   groupSenderDataStore
-	cryptoStore cryptoStore
-	logger      *log.Logger
-	localACI    string
+	dataStore     groupSenderDataStore
+	cryptoStore   cryptoStore
+	logger        *log.Logger
+	localACI      string
 	localDeviceID int
 
 	// Callbacks for HTTP operations (provided by Service).
@@ -308,7 +308,12 @@ func (gs *GroupSender) ensureSession(ctx context.Context, addr *libsignal.Addres
 	if err != nil {
 		return nil, fmt.Errorf("build prekey bundle for %s.%d: %w", recipient, deviceID, err)
 	}
-	if err := libsignal.ProcessPreKeyBundle(bundle, addr, gs.cryptoStore, gs.cryptoStore, time.Now()); err != nil {
+	local, err := libsignal.NewAddress(gs.localACI, uint32(gs.localDeviceID))
+	if err != nil {
+		return nil, fmt.Errorf("local address: %w", err)
+	}
+	defer local.Destroy()
+	if err := libsignal.ProcessPreKeyBundle(bundle, addr, local, gs.cryptoStore, gs.cryptoStore, time.Now()); err != nil {
 		bundle.Destroy()
 		return nil, fmt.Errorf("process prekey bundle for %s.%d: %w", recipient, deviceID, err)
 	}

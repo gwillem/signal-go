@@ -2,6 +2,7 @@ package libsignal
 
 /*
 #include "libsignal-ffi.h"
+#include <stdlib.h>
 
 extern void bridge_cdsi_lookup_new_complete(SignalFfiError *err, const SignalMutPointerCdsiLookup *result, const void *ctx);
 extern void bridge_cdsi_response_complete(SignalFfiError *err, const SignalFfiCdsiLookupResponse *result, const void *ctx);
@@ -19,7 +20,7 @@ static inline SignalFfiError *bridge_cdsi_lookup_new(
 	SignalCPromiseMutPointerCdsiLookup promise = {0};
 	promise.complete = bridge_cdsi_lookup_new_complete;
 	promise.context = (const void *)ctx;
-	return signal_cdsi_lookup_new(&promise, async_runtime, connection_manager, username, password, request);
+	return signal_cdsi_lookup_new(&promise, async_runtime, connection_manager, (const int8_t *)username, (const int8_t *)password, request);
 }
 
 // bridge_cdsi_lookup_complete constructs the promise and calls signal_cdsi_lookup_complete entirely on the C side.
@@ -37,6 +38,7 @@ static inline SignalFfiError *bridge_cdsi_lookup_complete(
 import "C"
 import (
 	"fmt"
+	"sync/atomic"
 	"time"
 	"unsafe"
 )
@@ -68,7 +70,7 @@ func (r *LookupRequest) AddE164(e164 string) error {
 	defer C.free(unsafe.Pointer(cE164))
 	return wrapError(C.signal_lookup_request_add_e164(
 		C.SignalConstPointerLookupRequest{raw: r.ptr},
-		cE164,
+		(*C.int8_t)(unsafe.Pointer(cE164)),
 	))
 }
 
@@ -95,7 +97,13 @@ type CDSIResult struct {
 	PNI  [16]byte
 }
 
-// cdsiLookupResult is the internal channel message for the async lookup.
+// The callback may run synchronously, or arrive after a timeout. Exactly
+// one side takes ownership of the returned native handle.
+type lookupWaiter struct {
+	ready   chan cdsiLookupResult
+	claimed atomic.Bool
+}
+
 type cdsiLookupResult struct {
 	ptr *C.SignalCdsiLookup
 	err error
@@ -109,7 +117,7 @@ type cdsiResponseResult struct {
 
 //export goCdsiLookupNewComplete
 func goCdsiLookupNewComplete(errp *C.SignalFfiError, result *C.SignalCdsiLookup, ctx unsafe.Pointer) {
-	ch := restorePointer(ctx).(chan cdsiLookupResult)
+	waiter := restorePointer(ctx).(*lookupWaiter)
 	deletePointer(ctx) // callback owns cleanup — safe even if Go side timed out
 	var r cdsiLookupResult
 	if errp != nil {
@@ -117,7 +125,13 @@ func goCdsiLookupNewComplete(errp *C.SignalFfiError, result *C.SignalCdsiLookup,
 	} else {
 		r.ptr = result
 	}
-	ch <- r
+	if !waiter.claimed.Swap(true) {
+		waiter.ready <- r
+	} else {
+		if r.ptr != nil {
+			C.signal_cdsi_lookup_destroy(C.SignalMutPointerCdsiLookup{raw: r.ptr})
+		}
+	}
 }
 
 //export goCdsiResponseComplete
@@ -128,7 +142,8 @@ func goCdsiResponseComplete(errp *C.SignalFfiError, result *C.SignalFfiCdsiLooku
 	if errp != nil {
 		r.err = wrapError(errp)
 	} else if result != nil {
-		// Copy entries before returning — Rust owns this memory.
+		// The callback transfers ownership of the entry list to the caller.
+		defer C.signal_free_lookup_response_entry_list(result.entries)
 		count := int(result.entries.length)
 		if count > 0 && result.entries.base != nil {
 			entries := unsafe.Slice(result.entries.base, count)
@@ -178,8 +193,9 @@ func cdsiLookupNew(
 	username, password string,
 	request *LookupRequest,
 ) (*C.SignalCdsiLookup, error) {
-	ch := make(chan cdsiLookupResult, 1)
-	ctx := savePointer(ch)
+	waiter := &lookupWaiter{ready: make(chan cdsiLookupResult, 1)}
+
+	ctx := savePointer(waiter)
 
 	cUser := C.CString(username)
 	defer C.free(unsafe.Pointer(cUser))
@@ -201,14 +217,17 @@ func cdsiLookupNew(
 	}
 
 	select {
-	case result := <-ch:
+	case result := <-waiter.ready:
 		// deletePointer already called by the callback.
 		if result.err != nil {
 			return nil, result.err
 		}
 		return result.ptr, nil
 	case <-time.After(cdsiTimeout):
-		// Handle will be cleaned up when the late callback eventually fires.
+		if waiter.claimed.Swap(true) {
+			result := <-waiter.ready
+			return result.ptr, result.err
+		}
 		return nil, fmt.Errorf("cdsi: timeout waiting for lookup handle")
 	}
 }
