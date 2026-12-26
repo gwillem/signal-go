@@ -83,3 +83,20 @@ The [work log](work-log.md) records offline tests and live checks with
 two Java primaries and two linked Go devices. These checks cover direct
 messaging, bidirectional file transfer, formatting, transcripts, device
 names, key sync, group delivery and RPC transports. They do not establish full parity.
+
+### Repeat the live comparison
+
+Use only a dedicated two-account store with both devices already linked,
+the matching Java primaries available through signal-cli-java, and no
+other receivers running. Set SIGNAL_TEST_FROM and SIGNAL_TEST_TO to the
+two E.164 numbers. The harness requires Python 3, sends one styled message
+and consumes pending test-account traffic on both implementations. It
+runs independently from the offline Go suite and GitHub workflows.
+
+```sh
+make signal-cli
+python3 scripts/interop.py --store "$TEST_STORE" --send
+```
+
+The check compares the direct-message payload, envelope field names, sender,
+timestamps and formatting, and checks the Java sender's sync transcript.
