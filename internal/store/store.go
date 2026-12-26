@@ -167,6 +167,9 @@ func runMigrations(db *sql.DB) error {
 			return fmt.Errorf("identity migration: %w", err)
 		}
 	}
+	if _, err := db.Exec("ALTER TABLE contact ADD COLUMN avatar BLOB"); err != nil && !isColumnExistsError(err) {
+		return fmt.Errorf("contact avatar migration: %w", err)
+	}
 	// Migration: Add profile_key column to contact table if it doesn't exist
 	_, err := db.Exec("ALTER TABLE contact ADD COLUMN profile_key BLOB")
 	if err != nil && !isColumnExistsError(err) {

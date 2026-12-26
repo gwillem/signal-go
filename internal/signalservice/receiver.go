@@ -701,6 +701,7 @@ func (r *Receiver) handleContactSync(ctx context.Context, contacts *proto.SyncMe
 		storeContacts = append(storeContacts, &store.Contact{
 			ACI:    aci,
 			Number: cd.GetNumber(),
+			Avatar: cd.image,
 			Name:   cd.GetName(),
 		})
 	}

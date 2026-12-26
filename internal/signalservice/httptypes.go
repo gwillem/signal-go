@@ -183,6 +183,7 @@ type primaryRegistrationResponse struct {
 
 // profileWrite is the JSON body for PUT /v1/profile.
 type profileWrite struct {
+	PaymentAddress     []byte   `json:"paymentAddress,omitempty"`
 	Version            string   `json:"version"`            // hex-encoded profile key version
 	Name               []byte   `json:"name"`               // encrypted name
 	About              []byte   `json:"about"`              // encrypted about text
@@ -196,6 +197,12 @@ type profileWrite struct {
 
 // profileResponse is the JSON response from GET /v1/profile/{aci}/{version}.
 type profileResponse struct {
+	PaymentAddress     []byte `json:"paymentAddress"`
+	PhoneNumberSharing string `json:"phoneNumberSharing"`
+	Badges             []struct {
+		ID      string `json:"id"`
+		Visible bool   `json:"visible"`
+	} `json:"badges"`
 	IdentityKey                    string `json:"identityKey"`
 	Name                           string `json:"name"`               // base64 encrypted
 	About                          string `json:"about"`              // base64 encrypted

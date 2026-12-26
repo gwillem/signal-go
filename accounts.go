@@ -276,3 +276,74 @@ func (c *Client) SetBlocked(ctx context.Context, recipients, groups []string, bl
 	}
 	return c.service.SetBlocked(ctx, ids, blocked)
 }
+
+// RefreshGroup returns current group metadata and membership from Groups V2.
+func (c *Client) RefreshGroup(ctx context.Context, id string) (*Group, error) {
+	g, err := c.GetGroup(id)
+	if err != nil {
+		return nil, err
+	}
+	if g == nil {
+		return nil, fmt.Errorf("unknown group")
+	}
+	if err = c.service.FetchGroupDetails(ctx, g); err != nil {
+		return nil, err
+	}
+	if err = c.store.SaveGroup(g); err != nil {
+		return nil, err
+	}
+	return g, nil
+}
+
+// Avatar retrieves an address-book image, an encrypted Signal profile photo
+// or a group image. For groups id is the hex group identifier.
+func (c *Client) Avatar(ctx context.Context, kind, id string) ([]byte, error) {
+	if c.store == nil {
+		return nil, fmt.Errorf("client: not loaded")
+	}
+	if kind == "group-id" {
+		g, err := c.GetGroup(id)
+		if err != nil {
+			return nil, err
+		}
+		if g == nil {
+			return nil, fmt.Errorf("unknown group")
+		}
+		return c.service.GroupAvatar(ctx, g)
+	}
+	if id == c.Number() {
+		id = c.ACI()
+	}
+	if isE164(id) {
+		id = c.LookupACI(id)
+	}
+	if id == "" {
+		return nil, fmt.Errorf("unknown contact")
+	}
+	if kind == "contact" {
+		return c.store.ContactAvatar(id)
+	}
+	if kind != "profile" {
+		return nil, fmt.Errorf("unknown avatar type")
+	}
+	var key []byte
+	if id == c.ACI() {
+		info, err := c.ProfileInfo()
+		if err != nil {
+			return nil, err
+		}
+		key = info.ProfileKey
+	} else {
+		contact, err := c.store.GetContactByACI(id)
+		if err != nil {
+			return nil, err
+		}
+		if contact != nil {
+			key = contact.ProfileKey
+		}
+	}
+	if len(key) != 32 {
+		return nil, fmt.Errorf("no profile key available")
+	}
+	return c.service.ProfileAvatar(ctx, id, key)
+}

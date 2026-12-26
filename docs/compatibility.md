@@ -22,8 +22,8 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | getUserStatus, submitRateLimitChallenge | Phone discovery, username and username link lookup, CAPTCHA submission. |
 | listContacts, updateContact, removeContact, block, unblock | Contact names, local removal and synchronized blocking. Extended profile and nickname fields incomplete. |
 | sendContacts, sendSyncRequest | Binary contact records without avatars. Requests contacts, block lists, settings and keys. Group discovery uses storage. |
-| updateProfile | Name changes only. |
-| listGroups | Local group records. Member and permission details incomplete. |
+| updateProfile, getAvatar | Names, about text, emoji, avatar upload and removal. Retrieve profile, contact and group avatars. Payment address editing missing. |
+| listGroups | Local records. Detailed queries refresh membership, admins, description and expiry. Pending members and permissions incomplete. |
 | send | Direct, group, note to self, attachments, view once, editing, quoting, mentions, formatting and link preview text. Advanced media options incomplete. |
 | sendTyping, sendReceipt, sendReaction, remoteDelete | Structured messages. |
 | sendPollCreate, sendPollVote, sendPollTerminate, sendPinMessage, sendUnpinMessage, sendAdminDelete | Structured data messages. Server permission checks and every recipient combination have not been tested live. |
@@ -33,7 +33,7 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | startChangeNumber, finishChangeNumber, setPin, removePin, addDevice | Missing. |
 | joinGroup, updateGroup, quitGroup, terminateGroup | Missing. |
 | listStickerPacks, addStickerPack, getSticker | Authenticated manifest and sticker downloads, install and remove sync, and send --sticker. Pack links contain the decryption key. |
-| sendStory, getAvatar, uploadStickerPack | Missing. |
+| sendStory, uploadStickerPack | Missing. |
 
 ## Automation
 
@@ -61,4 +61,4 @@ full JSON schema compatibility and exact exception mapping remain open.
 The [work log](work-log.md) records offline tests and live checks with
 two Java primaries and two linked Go devices. These checks cover direct
 messaging, bidirectional file transfer, formatting, transcripts, device
-names, key sync and RPC transports. They do not establish full parity.
+names, key sync, group delivery and RPC transports. They do not establish full parity.

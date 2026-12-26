@@ -15,6 +15,7 @@ const receiveOpts = "ignore-attachments? ignore-stories? ignore-avatars? ignore-
 const globals = "account:a data-dir:d config:c output:o verbose:v? log-file service-environment trust-new-identities version? help:h?"
 
 var commands = map[string]string{
+	"getAvatar":      "contact:c profile:p group-id:g",
 	"addStickerPack": "uri+", "getSticker": "pack-id sticker-id", "listStickerPacks": "",
 	"unregister":                 "delete-account?",
 	"deleteLocalAccountData":     "ignore-registered?",
@@ -33,7 +34,7 @@ var commands = map[string]string{
 	"register":                   "voice:v? captcha",
 	"verify":                     "",
 	"updateAccount":              "device-name:n discoverable-by-number unrestricted-unidentified-sender number-sharing",
-	"updateProfile":              "name given-name family-name",
+	"updateProfile":              "name given-name family-name about about-emoji avatar remove-avatar?",
 	"updateContact":              "name given-name family-name",
 	"removeContact":              "",
 	"listContacts":               "name detailed? all-recipients:a?",

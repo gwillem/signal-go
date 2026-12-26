@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -372,6 +373,9 @@ func decodeBase64(s string) ([]byte, error) {
 
 // ProfileOptions configures which profile fields to update.
 type ProfileOptions struct {
+	About, AboutEmoji  *string
+	Avatar             []byte
+	RemoveAvatar       bool
 	Name               *string // nil = don't change, non-nil = set to this value
 	PhoneNumberSharing *bool   // nil = don't change, non-nil = set to this value
 }
@@ -418,34 +422,56 @@ func (s *Service) SetProfile(ctx context.Context, aci string, profileKey []byte,
 		return fmt.Errorf("create profile cipher: %w", err)
 	}
 
-	name := ""
-	if opts != nil && opts.Name != nil {
-		name = *opts.Name
+	if opts == nil {
+		opts = &ProfileOptions{}
 	}
-	encryptedName, err := cipher.EncryptString(name, signalcrypto.GetTargetNameLength(name))
+	if opts.Avatar != nil && (opts.RemoveAvatar || len(opts.Avatar) == 0 || len(opts.Avatar) > maxAvatar || !strings.HasPrefix(http.DetectContentType(opts.Avatar), "image/")) {
+		return fmt.Errorf("invalid profile avatar")
+	}
+	// The profile endpoint replaces the whole record. Reuse encrypted fields
+	// for omitted options rather than clearing names, privacy choices or badges.
+	current, err := s.GetProfile(ctx, aci, profileKey)
 	if err != nil {
-		return fmt.Errorf("encrypt name: %w", err)
+		return fmt.Errorf("load current profile: %w", err)
 	}
-
-	encryptedAbout, err := cipher.EncryptString("", signalcrypto.GetTargetAboutLength(""))
+	decode := func(v string) ([]byte, error) { return base64.RawStdEncoding.DecodeString(strings.TrimRight(v, "=")) }
+	field := func(value *string, existing string, length func(string) int) ([]byte, error) {
+		if value == nil && existing != "" {
+			return decode(existing)
+		}
+		var text string
+		if value != nil {
+			text = *value
+		}
+		return cipher.EncryptString(text, length(text))
+	}
+	encryptedName, err := field(opts.Name, current.Name, signalcrypto.GetTargetNameLength)
 	if err != nil {
-		return fmt.Errorf("encrypt about: %w", err)
+		return err
 	}
-
-	encryptedEmoji, err := cipher.EncryptString("", 32)
+	encryptedAbout, err := field(opts.About, current.About, signalcrypto.GetTargetAboutLength)
 	if err != nil {
-		return fmt.Errorf("encrypt emoji: %w", err)
+		return err
 	}
-
-	phoneSharing := false
-	if opts != nil && opts.PhoneNumberSharing != nil {
-		phoneSharing = *opts.PhoneNumberSharing
-	}
-	encryptedPhoneSharing, err := cipher.EncryptBoolean(phoneSharing)
+	encryptedEmoji, err := field(opts.AboutEmoji, current.AboutEmoji, func(string) int { return 32 })
 	if err != nil {
-		return fmt.Errorf("encrypt phone sharing: %w", err)
+		return err
 	}
-
+	var encryptedPhoneSharing []byte
+	if opts.PhoneNumberSharing == nil && current.PhoneNumberSharing != "" {
+		encryptedPhoneSharing, err = decode(current.PhoneNumberSharing)
+	} else {
+		encryptedPhoneSharing, err = cipher.EncryptBoolean(opts.PhoneNumberSharing != nil && *opts.PhoneNumberSharing)
+	}
+	if err != nil {
+		return err
+	}
+	badges := []string{}
+	for _, badge := range current.Badges {
+		if badge.Visible {
+			badges = append(badges, badge.ID)
+		}
+	}
 	version, err := getProfileKeyVersion(profileKey, aci)
 	if err != nil {
 		return fmt.Errorf("get profile key version: %w", err)
@@ -462,10 +488,11 @@ func (s *Service) SetProfile(ctx context.Context, aci string, profileKey []byte,
 		About:              encryptedAbout,
 		AboutEmoji:         encryptedEmoji,
 		PhoneNumberSharing: encryptedPhoneSharing,
-		Avatar:             false,
-		SameAvatar:         true,
+		Avatar:             opts.Avatar != nil || (!opts.RemoveAvatar && current.Avatar != ""),
+		SameAvatar:         opts.Avatar == nil && !opts.RemoveAvatar,
+		PaymentAddress:     current.PaymentAddress,
 		Commitment:         commitment,
-		BadgeIDs:           []string{},
+		BadgeIDs:           badges,
 	}
 
 	body, err := json.Marshal(profileWrite)
@@ -484,6 +511,9 @@ func (s *Service) SetProfile(ctx context.Context, aci string, profileKey []byte,
 	}
 
 	logf(s.logger, "profile set successfully")
+	if opts.Avatar != nil {
+		return s.uploadAvatar(ctx, opts.Avatar, respBody, cipher)
+	}
 	return nil
 }
 

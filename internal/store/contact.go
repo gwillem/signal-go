@@ -8,6 +8,7 @@ import (
 
 // Contact represents a Signal contact with ACI-to-phone-number mapping.
 type Contact struct {
+	Avatar     []byte
 	ACI        string
 	Number     string
 	Name       string
@@ -17,8 +18,8 @@ type Contact struct {
 // SaveContact upserts a single contact.
 func (s *Store) SaveContact(c *Contact) error {
 	_, err := s.db.Exec(
-		"INSERT INTO contact (aci, number, name, profile_key) VALUES (?, ?, ?, ?) ON CONFLICT(aci) DO UPDATE SET number=excluded.number, name=excluded.name, profile_key=coalesce(excluded.profile_key,contact.profile_key)",
-		c.ACI, c.Number, c.Name, c.ProfileKey,
+		"INSERT INTO contact (aci,number,name,profile_key,avatar) VALUES (?,?,?,?,?) ON CONFLICT(aci) DO UPDATE SET number=excluded.number,name=excluded.name,profile_key=coalesce(excluded.profile_key,contact.profile_key),avatar=coalesce(excluded.avatar,contact.avatar)",
+		c.ACI, c.Number, c.Name, c.ProfileKey, c.Avatar,
 	)
 	if err != nil {
 		return fmt.Errorf("store: save contact: %w", err)
@@ -77,14 +78,14 @@ func (s *Store) SaveContacts(contacts []*Contact) error {
 	}
 	defer tx.Rollback()
 
-	stmt, err := tx.Prepare("INSERT INTO contact (aci, number, name, profile_key) VALUES (?, ?, ?, ?) ON CONFLICT(aci) DO UPDATE SET number=excluded.number, name=excluded.name, profile_key=coalesce(excluded.profile_key,contact.profile_key)")
+	stmt, err := tx.Prepare("INSERT INTO contact (aci,number,name,profile_key,avatar) VALUES (?,?,?,?,?) ON CONFLICT(aci) DO UPDATE SET number=excluded.number,name=excluded.name,profile_key=coalesce(excluded.profile_key,contact.profile_key),avatar=coalesce(excluded.avatar,contact.avatar)")
 	if err != nil {
 		return fmt.Errorf("store: prepare: %w", err)
 	}
 	defer stmt.Close()
 
 	for _, c := range contacts {
-		if _, err := stmt.Exec(c.ACI, c.Number, c.Name, c.ProfileKey); err != nil {
+		if _, err := stmt.Exec(c.ACI, c.Number, c.Name, c.ProfileKey, c.Avatar); err != nil {
 			return fmt.Errorf("store: save contact %q: %w", c.ACI, err)
 		}
 	}
@@ -128,4 +129,19 @@ func (s *Store) RemoveContact(id string) error {
 	}
 	_, err := s.db.Exec("DELETE FROM contact WHERE aci=? OR number=?", id, id)
 	return err
+}
+
+// SetContactProfileKey updates a group member's key without replacing address book data.
+func (s *Store) SetContactProfileKey(id string, key []byte) error {
+	_, err := s.db.Exec("INSERT INTO contact(aci,profile_key) VALUES (?,?) ON CONFLICT(aci) DO UPDATE SET profile_key=excluded.profile_key", id, key)
+	return err
+}
+
+func (s *Store) ContactAvatar(id string) ([]byte, error) {
+	var data []byte
+	err := s.db.QueryRow("SELECT avatar FROM contact WHERE aci=?", id).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && len(data) == 0 {
+		return nil, errors.New("no contact avatar")
+	}
+	return data, err
 }

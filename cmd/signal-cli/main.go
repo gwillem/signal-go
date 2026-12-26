@@ -377,7 +377,25 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 			if p.has("group-id") && !slices.Contains(p["group-id"], gid) {
 				continue
 			}
-			rows = append(rows, object{"id": gid, "name": g.Name, "members": g.MemberACIs, "isBlocked": blocked.Contains(g.GroupID)})
+			row := object{"id": gid, "name": g.Name, "isBlocked": blocked.Contains(g.GroupID)}
+			if p.yes("detailed") || p.has("group-id") {
+				g, err = c.RefreshGroup(ctx, g.GroupID)
+				if err != nil {
+					return result{}, err
+				}
+				members, admins := []object{}, []object{}
+				for _, id := range g.MemberACIs {
+					number := nullable(c.LookupNumber(id))
+					admin := slices.Contains(g.AdminACIs, id)
+					members = append(members, object{"number": number, "uuid": id, "isAdmin": admin})
+					if admin {
+						admins = append(admins, object{"number": number, "uuid": id})
+					}
+				}
+				row["members"], row["admins"], row["isMember"] = members, admins, slices.Contains(g.MemberACIs, c.ACI())
+				row["name"], row["description"], row["messageExpirationTime"] = g.Name, g.Description, g.Expiration
+			}
+			rows = append(rows, row)
 			fmt.Fprintf(&text, "Id: %s Name: %s\n", gid, g.Name)
 		}
 	case "listContacts":
@@ -424,7 +442,11 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 			rows = append(rows, object{"recipient": user, "username": nullable(name), "uuid": nullable(id), "isRegistered": id != ""})
 			fmt.Fprintf(&text, "%s: %t\n", user, id != "")
 		}
-	case "updateContact", "updateProfile":
+	case "getAvatar":
+		return getAvatar(ctx, c, p)
+	case "updateProfile":
+		return empty(), updateProfile(ctx, c, p)
+	case "updateContact":
 		name := p.get("given-name")
 		if name == "" {
 			name = p.get("name")
@@ -433,14 +455,7 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 			return result{}, errors.New("given name required")
 		}
 		if family := p.get("family-name"); family != "" {
-			if cmd == "updateProfile" {
-				name += "\x00" + family
-			} else {
-				name += " " + family
-			}
-		}
-		if cmd == "updateProfile" {
-			return empty(), c.SetProfileName(ctx, name)
+			name += " " + family
 		}
 		return empty(), c.UpdateContact(ctx, p.get("recipient"), name)
 	case "removeContact":

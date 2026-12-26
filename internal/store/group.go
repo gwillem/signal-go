@@ -7,6 +7,10 @@ import (
 
 // Group represents a Signal group stored locally.
 type Group struct {
+	AvatarURL            string
+	AdminACIs            []string
+	Description          string
+	Expiration           uint32
 	GroupID              string    // hex-encoded GroupIdentifier (32 bytes)
 	MasterKey            []byte    // 32-byte master key
 	Name                 string    // cached group name (may be empty)
@@ -85,4 +89,3 @@ func (s *Store) DeleteGroup(groupID string) error {
 	_, err := s.db.Exec("DELETE FROM groups WHERE group_id = ?", groupID)
 	return err
 }
-

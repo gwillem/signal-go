@@ -1106,6 +1106,17 @@ func (c *Client) SetProfileName(ctx context.Context, name string) error {
 // If name is empty and numberSharing is nil, this is a no-op.
 // If the account doesn't have a profile key, one is generated and saved.
 func (c *Client) SetProfile(ctx context.Context, name string, numberSharing *bool) error {
+	opts := ProfileUpdate{PhoneNumberSharing: numberSharing}
+	if name != "" {
+		opts.Name = &name
+	}
+	return c.UpdateProfile(ctx, opts)
+}
+
+// ProfileUpdate preserves fields whose pointers are nil.
+type ProfileUpdate = signalservice.ProfileOptions
+
+func (c *Client) UpdateProfile(ctx context.Context, opts ProfileUpdate) error {
 	if c.store == nil {
 		return fmt.Errorf("client not loaded")
 	}
@@ -1129,29 +1140,7 @@ func (c *Client) SetProfile(ctx context.Context, name string, numberSharing *boo
 		}
 	}
 
-	// Build profile options, fetching current name if not provided
-	var profileName *string
-	if name != "" {
-		profileName = &name
-	} else {
-		// Fetch current name to preserve it
-		resp, err := c.service.GetProfile(ctx, acct.ACI, acct.ProfileKey)
-		if err == nil && resp.Name != "" {
-			cipher, _ := signalcrypto.NewProfileCipher(acct.ProfileKey)
-			if cipher != nil {
-				currentName, _ := decryptProfileField(resp.Name, cipher)
-				if currentName != "" {
-					profileName = &currentName
-				}
-			}
-		}
-	}
-
-	opts := &signalservice.ProfileOptions{
-		Name:               profileName,
-		PhoneNumberSharing: numberSharing,
-	}
-	return c.service.SetProfile(ctx, acct.ACI, acct.ProfileKey, opts)
+	return c.service.SetProfile(ctx, acct.ACI, acct.ProfileKey, &opts)
 }
 
 type linkCallbacks struct {

@@ -13,10 +13,15 @@ import (
 	pb "google.golang.org/protobuf/proto"
 )
 
+type syncedContact struct {
+	*proto.ContactDetails
+	image []byte
+}
+
 // parseContactStream parses a varint-length-prefixed stream of ContactDetails protobufs.
-// After each ContactDetails with an Avatar, the avatar bytes (Avatar.Length) are skipped.
-func parseContactStream(data []byte) ([]*proto.ContactDetails, error) {
-	var contacts []*proto.ContactDetails
+// Keep inline avatars with their owning contact.
+func parseContactStream(data []byte) ([]syncedContact, error) {
+	var contacts []syncedContact
 	offset := 0
 
 	for offset < len(data) {
@@ -37,17 +42,18 @@ func parseContactStream(data []byte) ([]*proto.ContactDetails, error) {
 		}
 		offset += int(msgLen)
 
-		// Skip inline avatar bytes if present.
+		item := syncedContact{ContactDetails: &cd}
 		if av := cd.GetAvatar(); av != nil && av.GetLength() > 0 {
 			avatarLen := int(av.GetLength())
 			if offset+avatarLen > len(data) {
 				// Truncated avatar at end of stream — tolerate.
 				break
 			}
+			item.image = data[offset : offset+avatarLen]
 			offset += avatarLen
 		}
 
-		contacts = append(contacts, &cd)
+		contacts = append(contacts, item)
 	}
 
 	return contacts, nil

@@ -109,6 +109,9 @@ func rpcOptions(method string, params object) (options, error) {
 			}
 		}
 	}
+	if p.has("avatar") && !strings.HasPrefix(p.get("avatar"), "data:") {
+		return nil, fmt.Errorf("use a data URI for RPC avatar uploads")
+	}
 	for _, v := range p["attachment"] {
 		if !strings.HasPrefix(v, "data:") {
 			return nil, fmt.Errorf("use data URIs for RPC attachments")

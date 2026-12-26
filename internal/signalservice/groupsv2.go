@@ -108,6 +108,26 @@ func (s *Service) FetchGroupDetails(ctx context.Context, group *store.Group) err
 		}
 	}
 
+	group.AvatarURL = groupProto.AvatarUrl
+	group.AdminACIs = nil
+	for _, encrypted := range [][]byte{groupProto.Description, groupProto.DisappearingMessagesTimer} {
+		if len(encrypted) == 0 {
+			continue
+		}
+		plain, e := secretParams.DecryptBlob(encrypted)
+		if e != nil {
+			continue
+		}
+		var blob proto.GroupAttributeBlob
+		if gproto.Unmarshal(plain, &blob) == nil {
+			switch blob.Content.(type) {
+			case *proto.GroupAttributeBlob_DescriptionText:
+				group.Description = blob.GetDescriptionText()
+			case *proto.GroupAttributeBlob_DisappearingMessagesDuration:
+				group.Expiration = blob.GetDisappearingMessagesDuration()
+			}
+		}
+	}
 	// Update revision
 	group.Revision = int(groupProto.Version)
 
@@ -135,6 +155,9 @@ func (s *Service) FetchGroupDetails(ctx context.Context, group *store.Group) err
 		aci := fmt.Sprintf("%x-%x-%x-%x-%x",
 			serviceID[1:5], serviceID[5:7], serviceID[7:9], serviceID[9:11], serviceID[11:17])
 		memberACIs = append(memberACIs, aci)
+		if member.Role == proto.Member_ADMINISTRATOR {
+			group.AdminACIs = append(group.AdminACIs, aci)
+		}
 
 		// Decrypt and save profile key if available
 		if len(member.ProfileKey) == 65 { // PROFILE_KEY_CIPHERTEXT_LEN
@@ -146,12 +169,7 @@ func (s *Service) FetchGroupDetails(ctx context.Context, group *store.Group) err
 				continue
 			}
 
-			// Save profile key to contact (upsert)
-			contact := &store.Contact{
-				ACI:        aci,
-				ProfileKey: profileKey[:],
-			}
-			if err := s.store.SaveContact(contact); err != nil {
+			if err := s.store.SetContactProfileKey(aci, profileKey[:]); err != nil {
 				logf(s.logger, "failed to save profile key for %s: %v", aci[:8], err)
 			} else {
 				logf(s.logger, "saved profile key for group member %s", aci[:8])
