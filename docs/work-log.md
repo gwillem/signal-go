@@ -218,3 +218,8 @@
 - Checked Android MessageContentProcessor, IncomingMessageObserver, ReceiptMessageProcessor and Java MessageSendLogStore. Replaced an unconditional session reset and ad hoc one-minute cutoff with a device check and libsignal ratchet-key comparison. A conditional delete protects a concurrently replaced session.
 - Added the CLI send log for ordinary direct messages with a 24-hour retry window. Key changes, forgetting and delivery clear entries. View-once and expiring messages, sync transcripts and groups are excluded. The library remains opt-in. Server receipts are now events, which exposed an old test expecting them to be dropped. Updated it to verify both the receipt and subsequent text.
 - Native suite passed including real libsignal retry receipts, wrong-device and stale-session handling, same-timestamp resend, and cleanup. Group sender-key resends are still missing.
+
+## 2026-12-26 · Configuration files
+
+- Followed v0.14.11 ConfigLoader for global defaults. Read system settings then the explicitly selected JSON file or the XDG user file. CLI flags take precedence. Checked explicit false, null, enum normalization, malformed options and data-dir alias precedence.
+- Native uncached tests with vet and CLI build passed. Updated the README and normalized the trailing blank line in the sticker proto. Full change-set whitespace check passed.

@@ -139,6 +139,9 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		fmt.Fprintln(out, usage(cmd))
 		return 0
 	}
+	if err = applyConfig(g, configFiles()); err != nil {
+		return fail(err)
+	}
 	asJSON := g.get("output") == "json"
 	if g.has("output") && !asJSON && g.get("output") != "plain-text" {
 		return fail(errors.New("invalid output mode"))

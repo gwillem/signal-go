@@ -55,6 +55,12 @@ for uploads through RPC. Local paths are accepted only from the CLI.
 Protect socket access. Running a daemon and a separate CLI receiver on the
 same account can interrupt delivery.
 
+Global defaults come from /etc/signal-cli/config.json and then the path in
+SIGNAL_CLI_CONFIG, or the user's signal-cli/config.json under XDG_CONFIG_HOME
+or ~/.config when the variable is unset. CLI arguments override file values.
+If a Java configuration already specifies dataDir, pass -d explicitly to
+select your separate Go directory.
+
 The account selector also accepts -u and --username before a command.
 --tls-proxy accepts a host, host:port or Signal proxy link. The outer TLS
 connection verifies the proxy using system trust, and the inner connection

@@ -6,7 +6,11 @@ A Go library and native `signal-cli` executable using the official
 [libsignal](https://github.com/signalapp/libsignal) through CGO. No Java
 runtime is required. The executable targets signal-cli 0.14.11. See the
 [compatibility report](docs/compatibility.md) before switching an existing
-script. Several commands and options are still missing.
+script. All documented command names are available. Some output formats and service behaviors still differ.
+
+The CLI uses a separate store. Re-link your account before switching.
+To opt out of temporary storage of undelivered direct messages, pass
+`--disable-send-log` before the command.
 
 ## Build and link
 
