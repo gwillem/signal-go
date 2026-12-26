@@ -65,17 +65,20 @@ The account selector also accepts -u and --username before a command.
 --tls-proxy accepts a host, host:port or Signal proxy link. The outer TLS
 connection verifies the proxy using system trust, and the inner connection
 checks the Signal service certificate. --scrub-log masks common identifiers
-and sensitive fields. Inspect logs before sharing them. The CLI stores serialized direct-message content in the private SQLite
+and sensitive fields. Inspect logs before sharing them.
+
+The CLI stores serialized direct and group message content in the private SQLite
 account file for delivery retries. The retry window is one day. Delivery
 receipts remove the corresponding device entry. Expired entries are pruned on
-open and insert. View-once and disappearing messages, group messages and
+open and insert. Group retries require a matching recipient, device, timestamp and sender-key distribution.
+The client refreshes group membership before resending. The last delivery receipt
+removes the shared payload. View-once and disappearing messages, stories and
 sync transcripts are excluded. Use --disable-send-log to skip new entries
 and resends. Go library users must opt in with WithSendLog(true).
 
 The CLI defaults to live. --service-environment staging uses a separate
 staging subdirectory under the Go data directory. Staging routes, public
-parameters and account isolation are tested offline. Sender-key resends,
-full JSON schema compatibility and exact exception mapping remain open.
+parameters and account isolation are tested offline. Full JSON schema compatibility and exact exception mapping remain open.
 
 ## Validation
 

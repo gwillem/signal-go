@@ -762,10 +762,12 @@ func (r *Receiver) processRetryReceipt(ctx context.Context, dem *libsignal.Decry
 		return nil, err
 	}
 	key, err := dem.RatchetKey()
-	if err != nil || key == nil {
+	if err != nil {
 		return nil, err
 	}
-	defer key.Destroy()
+	if key != nil {
+		defer key.Destroy()
+	}
 	if err := r.handleRetryReceipt(ctx, senderACI, senderDevice, ts, key); err != nil {
 		logf(r.logger, "handle retry receipt error: %v", err)
 	}

@@ -89,8 +89,18 @@ func (s *Store) GetAllGroups() ([]*Group, error) {
 	return groups, rows.Err()
 }
 
-// DeleteGroup removes a group from the store.
+// DeleteGroup also removes any undelivered content for this distribution.
 func (s *Store) DeleteGroup(groupID string) error {
-	_, err := s.db.Exec("DELETE FROM groups WHERE group_id = ?", groupID)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM group_send_device WHERE distribution=(SELECT distribution_id FROM groups WHERE group_id=?)", groupID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DELETE FROM groups WHERE group_id=?", groupID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

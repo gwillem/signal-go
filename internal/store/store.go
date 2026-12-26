@@ -47,6 +47,18 @@ CREATE TABLE IF NOT EXISTS send_log (
  PRIMARY KEY (recipient,device,sent)
 );
 CREATE INDEX IF NOT EXISTS send_log_expiry ON send_log(sent);
+CREATE TABLE IF NOT EXISTS group_send_payload (
+ distribution TEXT NOT NULL, sent INTEGER NOT NULL, content BLOB NOT NULL, urgent INTEGER NOT NULL,
+ PRIMARY KEY (distribution,sent)
+);
+CREATE TABLE IF NOT EXISTS group_send_device (
+ recipient TEXT NOT NULL, device INTEGER NOT NULL, sent INTEGER NOT NULL, distribution TEXT NOT NULL,
+ PRIMARY KEY (recipient,device,sent,distribution)
+);
+CREATE INDEX IF NOT EXISTS group_send_expiry ON group_send_device(sent,distribution);
+CREATE TRIGGER IF NOT EXISTS remove_delivered_group_payload AFTER DELETE ON group_send_device
+ WHEN NOT EXISTS (SELECT 1 FROM group_send_device WHERE sent=OLD.sent AND distribution=OLD.distribution)
+ BEGIN DELETE FROM group_send_payload WHERE sent=OLD.sent AND distribution=OLD.distribution; END;
 CREATE TABLE IF NOT EXISTS sticker_pack (
  id BLOB PRIMARY KEY,
  pack_key BLOB NOT NULL,
@@ -70,6 +82,9 @@ CREATE TABLE IF NOT EXISTS identity (
 CREATE TRIGGER IF NOT EXISTS forget_sent_on_key_change BEFORE INSERT ON identity
  WHEN EXISTS (SELECT 1 FROM identity WHERE address=NEW.address AND public_key<>NEW.public_key)
  BEGIN DELETE FROM send_log WHERE recipient=NEW.address; END;
+CREATE TRIGGER IF NOT EXISTS forget_group_sent_on_key_change BEFORE INSERT ON identity
+ WHEN EXISTS (SELECT 1 FROM identity WHERE address=NEW.address AND public_key<>NEW.public_key)
+ BEGIN DELETE FROM group_send_device WHERE recipient=NEW.address; END;
 CREATE TABLE IF NOT EXISTS pre_key (
 	id INTEGER PRIMARY KEY,
 	record BLOB NOT NULL
@@ -166,7 +181,7 @@ func Open(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("store: run migrations: %w", err)
 	}
 
-	if _, err := db.Exec("DELETE FROM send_log WHERE sent<?", sendLogCutoff()); err != nil {
+	if err := pruneSendLog(db); err != nil {
 		db.Close()
 		return nil, err
 	}

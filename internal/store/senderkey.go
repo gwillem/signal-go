@@ -97,3 +97,9 @@ func (s *Store) StoreSenderKey(sender *libsignal.Address, distributionID [16]byt
 	)
 	return err
 }
+
+// ClearDistributionForDevice invalidates a single device's delivery marker.
+func (s *Store) ClearDistributionForDevice(id [16]byte, address string) error {
+	_, err := s.db.Exec("DELETE FROM sender_key_shared WHERE distribution_id=? AND address=?", id[:], address)
+	return err
+}

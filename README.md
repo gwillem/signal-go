@@ -9,7 +9,7 @@ runtime is required. The executable targets signal-cli 0.14.11. See the
 script. All documented command names are available. Some output formats and service behaviors still differ.
 
 The CLI uses a separate store. Re-link your account before switching.
-To opt out of temporary storage of undelivered direct messages, pass
+To opt out of temporary storage of undelivered direct and group messages, pass
 `--disable-send-log` before the command.
 
 ## Build and link

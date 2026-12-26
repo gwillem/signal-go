@@ -22,6 +22,9 @@ import (
 // operates against store interfaces and uses callbacks for HTTP operations
 // and cross-boundary Sender operations.
 type GroupSender struct {
+	remember          func(map[string][]int, uint64, store.GroupSend) error
+	sentDevices       map[string][]int // per-send, populated only for successful requests
+	hint              uint32
 	staging           bool
 	nonUrgent         bool
 	storyDistribution string // Only set on the per-send copy for a story.
@@ -123,10 +126,14 @@ func (gs *GroupSender) sendGroupContent(ctx context.Context, groupID string, con
 		return fmt.Errorf("parse distribution ID %q: %w", group.DistributionID, err)
 	}
 	distributionID := [16]byte(distID)
+	// Keep delivery state and content hints isolated between concurrent sends.
+	perSend := *gs
+	gs = &perSend
+	gs.hint = libsignal.ContentHintImplicit
 	if content.StoryMessage != nil {
-		storySender := *gs
-		storySender.storyDistribution = group.DistributionID
-		gs = &storySender
+		gs.storyDistribution = group.DistributionID
+	} else if dm != nil {
+		gs.hint = libsignal.ContentHintResendable
 	}
 
 	logf(gs.logger, "group send: distributionID=%s groupIdentifier=%x", group.DistributionID, groupIdentifier[:])
@@ -158,6 +165,18 @@ func (gs *GroupSender) sendGroupContent(ctx context.Context, groupID string, con
 	contentBytes, err := pb.Marshal(content)
 	if err != nil {
 		return fmt.Errorf("marshal content: %w", err)
+	}
+
+	if gs.remember != nil && dm != nil && !dm.GetIsViewOnce() && dm.GetExpireTimer() == 0 && group.Expiration == 0 {
+		gs.sentDevices = make(map[string][]int)
+		defer func() {
+			if len(gs.sentDevices) > 0 {
+				msg := store.GroupSend{Distribution: group.DistributionID, Content: contentBytes, Urgent: !gs.nonUrgent}
+				if err := gs.remember(gs.sentDevices, timestamp, msg); err != nil {
+					logf(gs.logger, "could not save sent group message for retry: %v", err)
+				}
+			}
+		}()
 	}
 
 	// Add Signal transport padding
@@ -356,6 +375,7 @@ func (gs *GroupSender) trySendMultiRecipient(
 	// Build list of all recipient addresses + sessions.
 	var allAddrs []*libsignal.Address
 	var allSessions []*libsignal.SessionRecord
+	sent := make(map[string][]int)
 	var cleanups []func()
 
 	defer func() {
@@ -382,14 +402,17 @@ func (gs *GroupSender) trySendMultiRecipient(
 				return err
 			}
 
+			if gs.sentDevices != nil {
+				sent[recipient] = append(sent[recipient], deviceID)
+			}
 			allAddrs = append(allAddrs, addr)
 			allSessions = append(allSessions, session)
 			cleanups = append(cleanups, session.Destroy)
 		}
 	}
 
-	// Create USMC with ContentHint = IMPLICIT (Signal-Android parity).
-	usmc, err := createSenderKeyUSMC(senderKeyBytes, senderCert, groupID)
+	// Wrap the encrypted group message with its original content hint.
+	usmc, err := gs.createSenderKeyUSMC(senderKeyBytes, senderCert, groupID)
 	if err != nil {
 		return fmt.Errorf("create sender key USMC: %w", err)
 	}
@@ -404,7 +427,11 @@ func (gs *GroupSender) trySendMultiRecipient(
 	logf(gs.logger, "group send: MRM blob size=%d for %d addresses", len(mrmBlob), len(allAddrs))
 
 	// Send via multi_recipient endpoint.
-	return gs.sendMultiRecipientHTTPMsg(ctx, mrmBlob, groupSendToken, timestamp, gs.storyDistribution != "", gs.nonUrgent)
+	err = gs.sendMultiRecipientHTTPMsg(ctx, mrmBlob, groupSendToken, timestamp, gs.storyDistribution != "", gs.nonUrgent)
+	if err == nil && gs.sentDevices != nil {
+		gs.sentDevices = sent
+	}
+	return err
 }
 
 // endorsementsExpired returns true if the group's endorsements are missing or expired.
@@ -577,7 +604,7 @@ func (gs *GroupSender) trySendGroupSealed(ctx context.Context, recipient string,
 		registrationID := int(regID)
 
 		// Create USMC wrapping the sender key message
-		usmc, err := createSenderKeyUSMC(senderKeyBytes, senderCert, groupID)
+		usmc, err := gs.createSenderKeyUSMC(senderKeyBytes, senderCert, groupID)
 		if err != nil {
 			addr.Destroy()
 			return fmt.Errorf("create sender key USMC: %w", err)
@@ -606,7 +633,11 @@ func (gs *GroupSender) trySendGroupSealed(ctx context.Context, recipient string,
 		Urgent:      !gs.nonUrgent,
 	}
 
-	return gs.sendSealedHTTPMsg(ctx, recipient, msgList, accessKey)
+	err := gs.sendSealedHTTPMsg(ctx, recipient, msgList, accessKey)
+	if err == nil && gs.sentDevices != nil {
+		gs.sentDevices[recipient] = slices.Clone(deviceIDs)
+	}
+	return err
 }
 
 // sendGroupSyncMessage sends a SyncMessage.Sent to our other devices so they
@@ -740,13 +771,12 @@ func aciToServiceID(aci string) ([17]byte, error) {
 }
 
 // createSenderKeyUSMC creates an UnidentifiedSenderMessageContent for a sender key message.
-// Uses ContentHint = IMPLICIT (2) to match Signal-Android behavior.
-func createSenderKeyUSMC(senderKeyBytes []byte, senderCert *libsignal.SenderCertificate, groupID []byte) (*libsignal.UnidentifiedSenderMessageContent, error) {
+func (gs *GroupSender) createSenderKeyUSMC(senderKeyBytes []byte, senderCert *libsignal.SenderCertificate, groupID []byte) (*libsignal.UnidentifiedSenderMessageContent, error) {
 	return libsignal.NewUnidentifiedSenderMessageContentFromType(
 		senderKeyBytes,
 		libsignal.CiphertextMessageTypeSenderKey,
 		senderCert,
-		libsignal.ContentHintImplicit, // Signal-Android parity: IMPLICIT (2) for group messages
+		gs.hint,
 		groupID,
 	)
 }

@@ -18,6 +18,7 @@ import (
 // Sender handles encrypting and delivering Signal messages. It operates
 // against store interfaces and uses callbacks for HTTP operations.
 type Sender struct {
+	retryGroupID                       []byte // set only when individually resending group content
 	remember                           func(*outgoingMessageList)
 	needsSync                          *bool
 	online, nonUrgent, implicit, story bool
@@ -295,7 +296,7 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 			ciphertext,
 			senderCert,
 			snd.contentHint(),
-			nil, // no group ID for 1:1 messages
+			snd.retryGroupID,
 		)
 		ciphertext.Destroy()
 		if err != nil {

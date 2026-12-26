@@ -94,6 +94,9 @@ func NewService(cfg ServiceConfig) *Service {
 		localDeviceID: cfg.LocalDeviceID,
 	}
 	// Wire GroupSender callbacks.
+	if s.sendLog {
+		s.groupSender.remember = s.store.RememberGroupSent
+	}
 	s.groupSender.getPreKeys = s.GetPreKeys
 	s.groupSender.getSenderCertificate = s.GetSenderCertificate
 	s.groupSender.sendSealedHTTPMsg = s.SendSealedMessage
@@ -584,8 +587,11 @@ func (s *Service) sendRetryReceipt(ctx context.Context, senderACI string, sender
 	return s.sender.sendRetryReceipt(ctx, senderACI, senderDevice, content, msgType, timestamp)
 }
 
-// handleRetryReceipt handles a direct-message retry from a specific device.
+// A sender-key retry has no ratchet key and must leave direct sessions intact.
 func (s *Service) handleRetryReceipt(ctx context.Context, id string, device uint32, ts uint64, key *libsignal.PublicKey) error {
+	if key == nil {
+		return s.retryGroupMessages(ctx, id, device, ts)
+	}
 	archived, err := s.store.ArchiveMatchingSession(id, device, key)
 	if err != nil {
 		return err

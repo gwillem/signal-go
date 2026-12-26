@@ -248,3 +248,9 @@
 
 - Checked Android SignalServiceMessageSender and IdentityUtil plus Java IdentityHelper and IdentityKeyStore. CLI verification now sends a padded null message to the peer and sends the key and state only to other account devices. Shared the Android padding format with retry resets. Kept TrustIdentity local for Go callers.
 - Restricted incoming changes to authenticated same-account syncs for another device and a matching stored key. Added tests for padding, key separation, state transitions, stale keys, self-verification and persistence after an offline delivery failure. The tagged suite with vet passed. No live trust decisions changed.
+
+## 2026-12-26 · Sender-key retry handling
+
+- Checked Android MessageContentProcessor, ResendMessageJob, MessageSendLogTables and Java SendHelper. Ordinary group sends use the resendable hint and track only successful destination devices. Stored one shared payload per distribution and timestamp. Delivery, expiry, contact deletion, group deletion and identity replacement remove access. The existing send-log opt-out applies.
+- On a sender-key retry, recheck current authenticated group membership before sending an individual copy with fresh sender-key distribution data and the original timestamp and urgency. A missing log entry invalidates the requesting device's sharing marker. Direct sessions stay intact.
+- Passed tagged tests with vet, including an actual libsignal sender-key retry receipt, removed member, different device, exact timestamp and delivery cleanup. Tested group deletion cleanup separately. Rechecked the membership of the two-account live test group, then sent a normal message. The Java primary and Go peer received matching content and timestamps. No live retry was induced.
