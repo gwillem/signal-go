@@ -20,7 +20,7 @@ import (
 
 const maxAvatar = 10 << 20
 
-type cdnForm struct{ Key, Credential, ACL, Algorithm, Date, Policy, Signature string }
+type cdnForm = libsignal.CDNForm
 
 // uploadCDN0 sends a signed multipart form without account credentials.
 // The file must be the final part of the signed upload.

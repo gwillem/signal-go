@@ -348,7 +348,7 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 			return result{}, errors.New("specify only one verification code")
 		}
 		return empty(), c.TrustIdentity(p.get("recipient"), p.get("verified-safety-number")+p.get("verified-fingerprint"), p.yes("trust-all-known-keys"))
-	case "addStickerPack", "listStickerPacks", "getSticker":
+	case "uploadStickerPack", "addStickerPack", "listStickerPacks", "getSticker":
 		return stickers(ctx, c, cmd, p)
 	case "getAttachment":
 		return acc.getAttachment(p)

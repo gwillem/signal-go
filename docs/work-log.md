@@ -150,3 +150,8 @@
 
 - Checked Android LinkDeviceApi, PrimaryProvisioningCipher and MediaRootBackupKey. Added addDevice to the CLI and RPC for primary accounts, generated persistent primary entropy with libsignal and encrypted the provisioning envelope through its v1 API. Existing primary secrets are never silently replaced.
 - Tested the authenticated verification and provisioning requests against a local HTTP server. The secondary decrypted and parsed the resulting envelope, and permission and malformed URI checks passed. Native tests passed. The two live Go devices are secondaries.
+
+## 2026-12-26 · Sticker pack publishing
+
+- Added ZIP and confined directory input, encrypted sticker and manifest uploads, install sync and the share URL. Checked Android sticker decryption, the libsignal gRPC forms API, Swift ownership rules and signal-cli StickerUtils. The FFI callback copies and frees owned form fields and the outer allocation.
+- Retrieved two signed upload forms and a pack ID on the live service without publishing files. Local multipart tests decrypted both uploaded files and checked the manifest and cover. Native tests and archive traversal checks passed.

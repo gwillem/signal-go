@@ -2,8 +2,6 @@ package signalservice
 
 import (
 	"context"
-	"crypto/hkdf"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -73,7 +71,7 @@ func (s *Service) stickerData(ctx context.Context, p store.StickerPack, path str
 	if err != nil {
 		return nil, err
 	}
-	key, err := hkdf.Key(sha256.New, p.Key, nil, "Sticker Pack", 64)
+	key, err := signalcrypto.StickerKey(p.Key)
 	if err != nil {
 		return nil, err
 	}

@@ -37,14 +37,15 @@ import (
 )
 
 type chatResult struct {
-	ptr *C.SignalAuthenticatedChatConnection
-	err error
+	forms *StickerUploadForms
+	ptr   *C.SignalAuthenticatedChatConnection
+	err   error
 }
 
 //export goChatComplete
 func goChatComplete(err *C.SignalFfiError, ptr *C.SignalAuthenticatedChatConnection, handle unsafe.Pointer) {
 	ch := restorePointer(handle).(chan chatResult)
-	ch <- chatResult{ptr, wrapError(err)}
+	ch <- chatResult{ptr: ptr, err: wrapError(err)}
 }
 
 type chatRuntime = C.SignalConstPointerTokioAsyncContext
@@ -96,10 +97,6 @@ const (
 // ManageDevice runs one authenticated chat operation. This short-lived
 // connection never acknowledges incoming messages on behalf of the receiver.
 func ManageDevice(ctx context.Context, rt *TokioAsyncContext, manager *ConnectionManager, aci string, local int, password string, op DeviceOperation, target int, encrypted []byte) error {
-	id, err := uuid.Parse(aci)
-	if err != nil || id == uuid.Nil || local < 1 || local > 127 || password == "" || strings.IndexByte(password, 0) >= 0 {
-		return errors.New("invalid chat credentials")
-	}
 	switch op {
 	case RenameDevice, RemoveDevice:
 		if target < 1 || target > 127 {
@@ -111,6 +108,29 @@ func ManageDevice(ctx context.Context, rt *TokioAsyncContext, manager *Connectio
 	case UnregisterDevice, DeleteAccount:
 	default:
 		return errors.New("unknown device operation")
+	}
+	return withAuthenticatedChat(ctx, rt, manager, aci, local, password, func(ctx context.Context, runtime chatRuntime, chat chatConnection) error {
+		return chatCall(ctx, runtime, func(p *C.SignalCPromisebool) *C.SignalFfiError {
+			switch op {
+			case RenameDevice:
+				return C.signal_authenticated_chat_connection_set_device_name(p, runtime, chat, C.uint8_t(target), borrowedBuffer(encrypted))
+			case RemoveDevice:
+				return C.signal_authenticated_chat_connection_remove_device(p, runtime, chat, C.uint8_t(target))
+			case DeleteAccount:
+				return C.signal_authenticated_chat_connection_delete_account(p, runtime, chat)
+			case UnregisterDevice:
+				return C.signal_authenticated_chat_connection_clear_push_token(p, runtime, chat)
+			}
+			panic("invalid operation")
+		})
+
+	})
+}
+
+func withAuthenticatedChat(ctx context.Context, rt *TokioAsyncContext, manager *ConnectionManager, aci string, local int, password string, call func(context.Context, chatRuntime, chatConnection) error) error {
+	id, err := uuid.Parse(aci)
+	if err != nil || id == uuid.Nil || local < 1 || local > 127 || password == "" || strings.IndexByte(password, 0) >= 0 {
+		return errors.New("invalid chat credentials")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
@@ -144,17 +164,5 @@ func ManageDevice(ctx context.Context, rt *TokioAsyncContext, manager *Connectio
 			return C.signal_authenticated_chat_connection_disconnect(p, runtime, chat)
 		})
 	}()
-	return chatCall(ctx, runtime, func(p *C.SignalCPromisebool) *C.SignalFfiError {
-		switch op {
-		case RenameDevice:
-			return C.signal_authenticated_chat_connection_set_device_name(p, runtime, chat, C.uint8_t(target), borrowedBuffer(encrypted))
-		case RemoveDevice:
-			return C.signal_authenticated_chat_connection_remove_device(p, runtime, chat, C.uint8_t(target))
-		case DeleteAccount:
-			return C.signal_authenticated_chat_connection_delete_account(p, runtime, chat)
-		case UnregisterDevice:
-			return C.signal_authenticated_chat_connection_clear_push_token(p, runtime, chat)
-		}
-		panic("invalid operation")
-	})
+	return call(ctx, runtime, chat)
 }

@@ -16,6 +16,7 @@ const globals = "account:a data-dir:d config:c output:o verbose:v? log-file serv
 
 var commands = map[string]string{
 	"getAvatar":                  "contact:c profile:p group-id:g",
+	"uploadStickerPack":          "",
 	"addStickerPack":             "uri+",
 	"getSticker":                 "pack-id sticker-id",
 	"listStickerPacks":           "",
@@ -196,7 +197,7 @@ func parse(args []string) (options, string, options, error) {
 func validateArgs(cmd string, p options) error {
 	n := len(p["recipient"])
 	switch cmd {
-	case "trust", "verify", "updateContact", "removeContact", "sendReceipt",
+	case "uploadStickerPack", "trust", "verify", "updateContact", "removeContact", "sendReceipt",
 		"sendPaymentNotification":
 		if n != 1 {
 			return fmt.Errorf("%s needs exactly one argument", cmd)

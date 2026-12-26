@@ -54,3 +54,7 @@ SignalFfiError* bridge_start_chat(SignalConstPointerAuthenticatedChatConnection 
     };
     return signal_authenticated_chat_connection_init_listener(chat, (SignalConstPointerFfiChatListenerStruct){.raw=&listener});
 }
+
+void bridge_sticker_complete(SignalFfiError *err, const SignalGetStickerUploadFormsResponseFfiResult *result, const void *ctx) {
+    goStickerComplete(err, (SignalGetStickerUploadFormsResponseFfiResult *)result, (void*)ctx);
+}

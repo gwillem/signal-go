@@ -3,6 +3,7 @@ package signalcrypto
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -104,14 +105,40 @@ func AttachmentURL(ptr *proto.AttachmentPointer) (string, error) {
 func EncryptAttachment(data []byte) (wire, key, digest []byte, err error) {
 	size := len(data)
 	padded := max(541, int(math.Pow(1.05, math.Ceil(math.Log(float64(max(1, size)))/math.Log(1.05)))), size)
-	pad := aes.BlockSize - padded%aes.BlockSize
 	key = make([]byte, 64)
 	rand.Read(key)
-	block, err := aes.NewCipher(key[:32])
+	wire, err = encryptAttachment(data, key, padded)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	wire = make([]byte, aes.BlockSize+padded+pad, aes.BlockSize+padded+pad+sha256.Size)
+	sum := sha256.Sum256(wire)
+	return wire, key, sum[:], nil
+}
+
+// StickerKey derives the shared key used for the manifest and each sticker.
+func StickerKey(packKey []byte) ([]byte, error) {
+	if len(packKey) != 32 {
+		return nil, fmt.Errorf("sticker pack key must be 32 bytes")
+	}
+	return hkdf.Key(sha256.New, packKey, nil, "Sticker Pack", 64)
+}
+
+// Stickers have no unpadded size field and must omit attachment size buckets.
+func EncryptSticker(data, packKey []byte) ([]byte, error) {
+	key, err := StickerKey(packKey)
+	if err != nil {
+		return nil, err
+	}
+	return encryptAttachment(data, key, len(data))
+}
+
+func encryptAttachment(data, key []byte, padded int) ([]byte, error) {
+	pad := aes.BlockSize - padded%aes.BlockSize
+	block, err := aes.NewCipher(key[:32])
+	if err != nil {
+		return nil, err
+	}
+	wire := make([]byte, aes.BlockSize+padded+pad, aes.BlockSize+padded+pad+sha256.Size)
 	iv, body := wire[:aes.BlockSize], wire[aes.BlockSize:]
 	rand.Read(iv)
 	copy(body, data)
@@ -122,6 +149,5 @@ func EncryptAttachment(data []byte) (wire, key, digest []byte, err error) {
 	mac := hmac.New(sha256.New, key[32:])
 	mac.Write(wire)
 	wire = mac.Sum(wire)
-	sum := sha256.Sum256(wire)
-	return wire, key, sum[:], nil
+	return wire, nil
 }

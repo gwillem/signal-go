@@ -76,6 +76,9 @@ func rpcOptions(method string, params object) (options, error) {
 	}
 	defs["recipient"] = option{"recipient", '+'}
 	defs["recipients"] = defs["recipient"]
+	if method == "uploadStickerPack" {
+		defs["path"] = option{"recipient", '='}
+	}
 	if method == "verify" {
 		defs["verificationCode"] = option{"recipient", '='}
 	}
@@ -108,6 +111,9 @@ func rpcOptions(method string, params object) (options, error) {
 				return nil, fmt.Errorf("invalid parameter %s", k)
 			}
 		}
+	}
+	if method == "uploadStickerPack" && !strings.HasPrefix(p.get("recipient"), "data:") {
+		return nil, fmt.Errorf("use a zip data URI for RPC sticker packs")
 	}
 	if p.has("avatar") && !strings.HasPrefix(p.get("avatar"), "data:") {
 		return nil, fmt.Errorf("use a data URI for RPC avatar uploads")

@@ -49,6 +49,16 @@ func binaryResult(data []byte) result {
 
 func stickers(ctx context.Context, c *client.Client, cmd string, p options) (result, error) {
 	switch cmd {
+	case "uploadStickerPack":
+		pack, err := stickerInput(p.get("recipient"))
+		if err != nil {
+			return result{}, err
+		}
+		url, err := c.UploadStickerPack(ctx, pack)
+		if url == "" {
+			return result{}, err
+		}
+		return result{object{"url": url}, url + "\n"}, err
 	case "getSticker":
 		id, err := stickerID(p.get("sticker-id"))
 		if err != nil {
