@@ -238,3 +238,8 @@
 
 - The documented ffitrack tag had no implementation. Added weak-reference tracking, explicit callback transfers and end-of-suite leak reports. Added it to the native workflow.
 - The first run exposed missing cleanup in the protocol, sealed sender and receiver fixtures. Added cleanup for party keys, pre-keys and certificate signing keys. The uncached suite with ffitrack and all vet checks now passes. Temporary raw C allocations remain outside this check.
+
+## 2026-12-26 · Pending group invitations
+
+- Checked Android GroupsV2Operations and Java GroupHelper and GroupV2Helper. Updating a pending group first promotes the local invitation with the correct ACI or PNI presentation. A subsequent edit uses the refreshed revision. Quitting revokes the encrypted invitation without accepting.
+- Tested ACI precedence, PNI selection, unrelated invitations, both promotion fields and round-trip decryption of the declined invitation in the tagged native suite. No live invitation changes.

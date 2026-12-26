@@ -32,7 +32,7 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | jsonRpc, daemon | Named parameters, batches, notifications, startLink and finishLink, receive subscriptions, Unix, TCP, HTTP and SSE. Error mapping and event fields are partial. |
 | startChangeNumber, finishChangeNumber | Primary verification, PNI key transition, linked-device payloads, and recovery after a lost response. Offline tests only. One-time PNI key replenishment remains incomplete. |
 | setPin, removePin | Primary-only SVR2 backup, expose and delete with libsignal attestation and registration lock. Tested offline only. |
-| joinGroup, updateGroup, quitGroup, terminateGroup | Group creation and editing, membership, permissions, link joins, leaving and termination. Pending invitation acceptance, conflict handling and storage-service writes incomplete. |
+| joinGroup, updateGroup, quitGroup, terminateGroup | Group creation and editing, membership, permissions, link joins, leaving and termination. ACI and PNI invitation acceptance and decline tested offline. Conflict handling and storage-service writes incomplete. |
 | listStickerPacks, addStickerPack, getSticker | Authenticated manifest and sticker downloads, install and remove sync, and send --sticker. Pack links contain the decryption key. |
 | sendStory | Group files and personal stories. Personal recipients require matching local and synced address book records and exclude hidden and blocked contacts. Only group delivery tested live. |
 | uploadStickerPack | Read manifest.json or ZIP. RPC expects a ZIP data URI. Upload forms tested live, encrypted multipart data tested locally. |

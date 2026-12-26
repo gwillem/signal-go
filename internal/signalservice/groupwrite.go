@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gwillem/signal-go/internal/libsignal"
@@ -150,17 +151,87 @@ func (s *Service) UpdateGroup(ctx context.Context, id string, u GroupUpdate) (Gr
 	if err != nil {
 		return GroupResult{}, err
 	}
-	before := slices.Concat(g.MemberACIs, g.PendingMembers)
+	// Java accepts an invitation before applying any requested edits. The
+	// acceptance gets its own revision and signed change. Quitting instead
+	// revokes the invitation without exposing a profile credential.
+	result := GroupResult{ID: g.GroupID}
+	if id != "" && !slices.Contains(g.MemberACIs, s.localACI) {
+		invite, err := s.localInvitation(g)
+		if err != nil {
+			return result, err
+		}
+		if invite == "" || u.Terminate {
+			return result, errors.New("not a group member")
+		}
+		var presentation []byte
+		if !u.Quit {
+			m, err := s.groupMember(ctx, p, s.localACI, proto.Member_DEFAULT)
+			if err != nil {
+				return result, err
+			}
+			presentation = m.Presentation
+		}
+		actions, err := invitationActions(p, invite, presentation, u.Quit)
+		if err != nil {
+			return result, err
+		}
+		result, err = s.commitGroupChange(ctx, g, p, actions, u, invite)
+		if err != nil || u.Quit {
+			return result, err
+		}
+		if !slices.Contains(g.MemberACIs, s.localACI) {
+			return result, errors.New("group invitation accepted but membership not confirmed")
+		}
+	}
 	actions, err := s.groupActions(ctx, g, p, u)
 	if err != nil {
-		return GroupResult{}, err
+		return result, err
 	}
 	if pb.Size(actions) == 0 {
 		if id != "" {
-			return GroupResult{ID: id}, nil
+			return result, nil
 		}
 		return s.notifyGroup(ctx, g, nil, nil)
 	}
+	return s.commitGroupChange(ctx, g, p, actions, u, "")
+}
+
+func (s *Service) localInvitation(g *store.Group) (string, error) {
+	if slices.Contains(g.PendingMembers, s.localACI) {
+		return s.localACI, nil
+	}
+	acct, err := s.store.LoadAccount()
+	if err != nil {
+		return "", err
+	}
+	if acct != nil && acct.PNI != "" && slices.Contains(g.PendingMembers, "PNI:"+acct.PNI) {
+		return "PNI:" + acct.PNI, nil
+	}
+	return "", nil
+}
+
+func invitationActions(p libsignal.GroupSecretParams, invite string, presentation []byte, decline bool) (*proto.GroupChange_Actions, error) {
+	a := &proto.GroupChange_Actions{}
+	switch {
+	case decline:
+		encrypted, err := encryptMember(p, invite)
+		if err != nil {
+			return nil, err
+		}
+		a.DeleteMembersPendingProfileKey = []*proto.GroupChange_Actions_DeleteMemberPendingProfileKeyAction{{DeletedUserId: encrypted}}
+	case len(presentation) == 0:
+		return nil, errors.New("missing group profile credential")
+	case strings.HasPrefix(invite, "PNI:"):
+		a.PromoteMembersPendingPniAciProfileKey = []*proto.GroupChange_Actions_PromoteMemberPendingPniAciProfileKeyAction{{Presentation: presentation}}
+	default:
+		a.PromoteMembersPendingProfileKey = []*proto.GroupChange_Actions_PromoteMemberPendingProfileKeyAction{{Presentation: presentation}}
+	}
+	return a, nil
+}
+
+func (s *Service) commitGroupChange(ctx context.Context, g *store.Group, p libsignal.GroupSecretParams, actions *proto.GroupChange_Actions, u GroupUpdate, ownInvite string) (GroupResult, error) {
+	before := slices.Concat(g.MemberACIs, g.PendingMembers)
+	before = slices.DeleteFunc(before, func(target string) bool { return target == ownInvite })
 	actions.Version = uint32(g.Revision) + 1
 	change, err := s.patchGroup(ctx, p, actions, "")
 	if err != nil {
