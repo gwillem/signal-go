@@ -1,0 +1,205 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gwillem/signal-go/internal/libsignal"
+	"github.com/gwillem/signal-go/internal/store"
+)
+
+const testACI = "00000000-0000-4000-8000-000000000001"
+
+func testDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "account.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	key, err := libsignal.GeneratePrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer key.Destroy()
+	raw, err := key.Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = st.SaveAccount(&store.Account{Number: "+12025550123", ACI: testACI, DeviceID: 1, Password: "must-never-leak", ACIIdentityKeyPrivate: raw}); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func invoke(t *testing.T, dir, input string, args ...string) string {
+	t.Helper()
+	var out, stderr bytes.Buffer
+	code := run(t.Context(), append([]string{"-d", dir}, args...), strings.NewReader(input), &out, &stderr)
+	if code != 0 {
+		t.Fatalf("%v returned %d: %s", args, code, stderr.String())
+	}
+	if strings.Contains(out.String(), "must-never-leak") {
+		t.Fatal("credentials in output")
+	}
+	return out.String()
+}
+
+func TestLocalCLI(t *testing.T) {
+	dir := testDir(t)
+	if got := invoke(t, dir, "", "-o", "json", "listAccounts"); got != "[{\"aci\":\""+testACI+"\",\"number\":\"+12025550123\"}]\n" {
+		t.Fatal(got)
+	}
+	invoke(t, dir, "", "-a", "+12025550123", "updateContact", testACI, "--name", "Example")
+	if got := invoke(t, dir, "", "-o", "json", "listContacts"); !strings.Contains(got, "Example") {
+		t.Fatal(got)
+	}
+	invoke(t, dir, "", "removeContact", testACI)
+	if got := invoke(t, dir, "", "-o", "json", "listContacts"); got != "[]\n" {
+		t.Fatal(got)
+	}
+	if got := invoke(t, dir, "", "-a", testACI, "-o", "json", "listGroups"); got != "[]\n" {
+		t.Fatal(got)
+	}
+}
+
+func TestCommandScopes(t *testing.T) {
+	g, cmd, p, err := parse([]string{"-a", "+12025550123", "sendReaction", testACI, "-e", "🎉", "-a", testACI, "-t", "42", "-r"})
+	if err != nil || g.get("account") != "+12025550123" || p.get("target-author") != testACI {
+		t.Fatal(g, cmd, p, err)
+	}
+	msg, err := makeContent(cmd, p, func(s string) (string, error) { return s, nil })
+	if err != nil || !msg.DataMessage.Reaction.GetRemove() || msg.DataMessage.Reaction.GetTargetSentTimestamp() != 42 || len(msg.DataMessage.Reaction.TargetAuthorAciBinary) != 16 {
+		t.Fatal(msg, err)
+	}
+	for _, args := range [][]string{{"send", "-m", "test"}, {"send", "--invalid"}, {"link", "extra"}, {"sendReceipt", "-t", "oops"}} {
+		if _, _, _, err := parse(args); err == nil {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+}
+
+func TestRPCStdio(t *testing.T) {
+	input := `{"jsonrpc":"2.0","method":"version"}
+{"jsonrpc":"2.0","method":"listAccounts","id":9007199254740993}
+{"jsonrpc":"2.0","method":"subscribeReceive","id":"sub"}
+{"jsonrpc":"2.0","method":"unsubscribeReceive","params":{"subscription":0},"id":"end"}
+{"jsonrpc":"2.0","method":"noSuchMethod","id":2}
+{
+[{"jsonrpc":"2.0","method":"version","id":3},{"jsonrpc":"2.0","method":"version"}]
+`
+	output := invoke(t, t.TempDir(), input, "jsonRpc", "--receive-mode=manual")
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	if len(lines) != 6 {
+		t.Fatal(output)
+	}
+	for i, part := range []string{"9007199254740993", `"result":0`, `"result":{}`, "-32601", "-32700", `[{"id":3`} {
+		if !strings.Contains(lines[i], part) {
+			t.Fatalf("want %s in %s", part, lines[i])
+		}
+	}
+}
+
+func TestRPCNamedOptions(t *testing.T) {
+	p, err := rpcOptions("sendReceipt", object{"recipient": testACI, "targetTimestamps": []any{json.Number("20"), json.Number("21")}, "type": "viewed"})
+	if err != nil || len(p["target-timestamp"]) != 2 {
+		t.Fatal(p, err)
+	}
+	msg, err := makeContent("sendReceipt", p, nil)
+	if err != nil || msg.GetReceiptMessage().GetType().String() != "VIEWED" {
+		t.Fatal(msg, err)
+	}
+}
+
+func TestHTTPAndEventReplay(t *testing.T) {
+	s := &server{ctx: t.Context(), app: &app{dir: t.TempDir()}, mode: "manual", interval: time.Minute}
+	srv := httptest.NewServer(s.handler())
+	defer srv.Close()
+	res, err := http.Post(srv.URL+"/api/v1/rpc", "application/json", strings.NewReader(`{"jsonrpc":"2.0","method":"listAccounts","id":12}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	if err != nil || !strings.Contains(string(body), `"result":[]`) {
+		t.Fatal(string(body), err)
+	}
+	for i := range 1002 {
+		s.events.publish(object{"index": i})
+	}
+	if len(s.events.history) != 1000 {
+		t.Fatal(len(s.events.history))
+	}
+	req, _ := http.NewRequestWithContext(t.Context(), "GET", srv.URL+"/api/v1/events", nil)
+	req.Header.Set("Last-Event-ID", s.events.history[998].id)
+	res, err = srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	scan := bufio.NewScanner(res.Body)
+	for scan.Scan() {
+		if strings.HasPrefix(scan.Text(), "data: ") {
+			if !strings.Contains(scan.Text(), "1001") {
+				t.Fatal(scan.Text())
+			}
+			return
+		}
+	}
+	t.Fatal("no replay")
+}
+
+func TestSocketShutdown(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rpc.sock")
+	done := make(chan error, 1)
+	go func() {
+		done <- (&app{dir: dir}).serve(ctx, "daemon", options{"socket": {path}, "receive-mode": {"manual"}}, nil, io.Discard, io.Discard, false)
+	}()
+	var conn net.Conn
+	for ctx.Err() == nil {
+		var err error
+		conn, err = net.Dial("unix", path)
+		if err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if conn == nil {
+		t.Fatal("socket unavailable")
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(time.Second))
+	fmt.Fprintln(conn, `{"jsonrpc":"2.0","method":"version","id":"x"}`)
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil || !strings.Contains(line, version) {
+		t.Fatal(line, err)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("shutdown blocked")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("socket left behind")
+	}
+}

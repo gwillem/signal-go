@@ -34,3 +34,9 @@
 
 - Confirmed Go 1.27.4 and Linux amd64, Linux arm64 and Darwin arm64. Installed the exact Go toolchain and started a cross-build using the GNU Linux ARM64 target. Linux amd64 remains musl.
 - Added Linux ARM64 CGO flags, build target and download handling. The sibling workflow now builds on a native ARM64 runner and compares all three headers. actionlint passed for libsignal-bin 9c2ad3a.
+
+## 2026-12-26 · CLI and daemon
+
+- Added the signal-cli executable alongside sgnl. The command parser separates global and command flags. JSON-RPC shares dispatch with the CLI, including account selection, named parameters, send variants and local queries.
+- Implemented stdin, Unix, TCP and HTTP JSON-RPC, batches, notifications, subscription modes, startLink/finishLink, health checks and SSE replay. Added tests for local accounts and contacts, command scopes, RPC IDs, batches, HTTP replay and Unix shutdown.
+- Go 1.27.4 rejected Rust's embedded bitcode. Removed redundant bitcode from native archives with llvm-objcopy in both build paths (libsignal-bin 297348c). The native suite passed with 1.27.4, then the added CLI tests passed with 1.27.5. Both patch versions are acceptable.

@@ -7,9 +7,9 @@ and supplies the generated C header. Run the following from the repo root.
 ```sh
 git submodule update --init build/libsignal
 # Linux amd64
-sudo apt-get install build-essential cmake clang libclang-dev musl-tools protobuf-compiler libprotobuf-dev
+sudo apt-get install build-essential cmake clang llvm libclang-dev musl-tools protobuf-compiler libprotobuf-dev
 rustup toolchain install "$(cat build/libsignal/rust-toolchain)" --profile minimal --target x86_64-unknown-linux-musl
-# On macOS ARM64 use brew install cmake protobuf and the aarch64-apple-darwin target instead.
+# On macOS ARM64 use brew install cmake protobuf llvm and the aarch64-apple-darwin target instead.
 make deps
 make test
 ```
@@ -35,3 +35,7 @@ make deps-linux-arm64
 GOTOOLCHAIN=go1.27.4 GOARCH=arm64 CGO_ENABLED=1 CC=aarch64-linux-gnu-gcc \
   make test TEST_FLAGS='-exec "qemu-aarch64 -L /usr/aarch64-linux-gnu"'
 ```
+
+Go 1.27.4 rejects embedded LLVM bitcode in CGO archives. Both build paths
+use llvm-objcopy to remove the redundant bitcode sections from the linked
+native objects. Set OBJCOPY to an explicit llvm-objcopy path if needed.

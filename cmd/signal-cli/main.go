@@ -1,0 +1,417 @@
+// Command signal-cli implements the native Signal CLI and JSON-RPC entry points.
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+
+	client "github.com/gwillem/signal-go"
+	"github.com/gwillem/signal-go/internal/store"
+)
+
+const version = "0.14.11-go"
+
+type object = map[string]any
+type result struct {
+	value any
+	plain string
+}
+
+func empty() result { return result{object{}, ""} }
+func (r result) write(w io.Writer, asJSON bool) error {
+	if asJSON {
+		return json.NewEncoder(w).Encode(r.value)
+	}
+	if r.plain != "" {
+		_, err := fmt.Fprint(w, r.plain)
+		return err
+	}
+	return nil
+}
+
+type account struct {
+	*client.Client
+	mu sync.Mutex
+}
+type app struct {
+	dir, id  string
+	logger   *log.Logger
+	mu       sync.Mutex
+	accounts map[string]*account
+}
+
+func (a *app) newClient(extra ...client.Option) *client.Client {
+	return client.NewClient(append([]client.Option{client.WithDataDir(a.dir), client.WithLogger(a.logger)}, extra...)...)
+}
+
+func (a *app) open(id string) (*account, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if acc := a.accounts[id]; acc != nil {
+		return acc, nil
+	}
+	var c *client.Client
+	var err error
+	if id == "" {
+		c = a.newClient()
+		err = c.Load()
+	} else {
+		c, err = client.Open(id, client.WithDataDir(a.dir), client.WithLogger(a.logger))
+	}
+	if err != nil {
+		return nil, err
+	}
+	if a.accounts == nil {
+		a.accounts = map[string]*account{}
+	}
+	acc := a.accounts[c.ACI()]
+	if acc == nil {
+		acc = &account{Client: c}
+	} else {
+		c.Close()
+	}
+	a.accounts[id] = acc
+	a.accounts[acc.ACI()] = acc
+	if acc.Number() != "" {
+		a.accounts[acc.Number()] = acc
+	}
+	return acc, nil
+}
+func (a *app) close() {
+	for id, c := range a.accounts {
+		if id == c.ACI() {
+			c.Close()
+		}
+	}
+}
+
+func main() {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
+	cancel()
+	os.Exit(code)
+}
+
+func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer) int {
+	fail := func(err error) int { fmt.Fprintln(stderr, err); return exitCode(err) }
+	g, cmd, p, err := parse(args)
+	if err != nil {
+		return fail(err)
+	}
+	if g.yes("help") || p.yes("help") {
+		fmt.Fprintln(out, usage(cmd))
+		return 0
+	}
+	asJSON := g.get("output") == "json"
+	if g.has("output") && !asJSON && g.get("output") != "plain-text" {
+		return fail(errors.New("invalid output mode"))
+	}
+	if g.has("service-environment") && g.get("service-environment") != "live" {
+		return fail(errors.New("only live environment supported"))
+	}
+	if g.has("trust-new-identities") && g.get("trust-new-identities") != "on-first-use" {
+		return fail(errors.New("only on-first-use identity trust is supported"))
+	}
+	a := &app{dir: g.get("data-dir"), id: g.get("account")}
+	if a.dir == "" {
+		a.dir = g.get("config")
+	}
+	if a.dir == "" {
+		a.dir = store.DefaultDataDir()
+	}
+	if g.yes("verbose") {
+		a.logger = log.New(stderr, "", log.LstdFlags)
+	}
+	if path := g.get("log-file"); path != "" {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		if err != nil {
+			return fail(err)
+		}
+		defer f.Close()
+		a.logger = log.New(f, "", log.LstdFlags)
+	}
+	defer a.close()
+	switch cmd {
+	case "link":
+		if a.id != "" {
+			return fail(errors.New("link cannot be used with --account"))
+		}
+		c := a.newClient(client.WithDeviceName(p.get("name")))
+		defer c.Close()
+		err = c.Link(ctx, func(uri string) { fmt.Fprintln(out, uri) })
+		if err == nil {
+			fmt.Fprintln(out, "Associated with:", identifier(c.Number(), c.ACI()))
+		}
+	case "jsonRpc", "daemon":
+		err = a.serve(ctx, cmd, p, in, out, stderr, asJSON)
+	case "receive":
+		err = a.receive(ctx, p, out, asJSON)
+	default:
+		if cmd == "send" {
+			if p.has("message") && p.yes("message-from-stdin") {
+				return fail(errors.New("specify only one message source"))
+			}
+			if !p.has("message") && !p.has("attachment") {
+				b, e := io.ReadAll(io.LimitReader(in, 1<<20+1))
+				if e != nil {
+					return fail(e)
+				}
+				if len(b) > 1<<20 {
+					return fail(errors.New("input exceeds 1 MiB"))
+				}
+				p["message"] = []string{string(b)}
+			}
+		}
+		r, e := a.execute(ctx, a.id, cmd, p)
+		if r.value != nil {
+			if werr := r.write(out, asJSON); werr != nil {
+				return fail(werr)
+			}
+		}
+		err = e
+	}
+	if err != nil && !errors.Is(err, context.Canceled) {
+		return fail(err)
+	}
+	return 0
+}
+
+func exitCode(err error) int {
+	s := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(s, "untrusted identity"):
+		return 4
+	case strings.Contains(s, "429") || strings.Contains(s, "rate limit"):
+		return 5
+	case strings.Contains(s, "submit captcha"):
+		return 6
+	case strings.Contains(s, "status ") || strings.Contains(s, "dial ") || strings.Contains(s, "connection"):
+		return 3
+	}
+	var e *os.PathError
+	if errors.As(err, &e) {
+		return 3
+	}
+	return 1
+}
+func identifier(number, id string) string {
+	if number != "" {
+		return number
+	}
+	return id
+}
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+func address(number, id string) object {
+	return object{"number": nullable(number), "uuid": nullable(id), "username": nil}
+}
+func groupBase64(id string) string {
+	b, _ := hex.DecodeString(id)
+	return base64.StdEncoding.EncodeToString(b)
+}
+func groupHex(id string) (string, error) {
+	b, err := base64.StdEncoding.DecodeString(id)
+	if err != nil || len(b) != 32 {
+		return "", fmt.Errorf("invalid group ID %q", id)
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, error) {
+	rows := []object{}
+	var text strings.Builder
+	switch cmd {
+	case "version":
+		return result{object{"version": version}, "signal-cli " + version + "\n"}, nil
+	case "listAccounts":
+		list, err := client.ListAccounts(a.dir)
+		if err != nil {
+			return result{}, err
+		}
+		for _, acc := range list {
+			rows = append(rows, object{"number": nullable(acc.Number), "aci": acc.ACI})
+			if acc.Number != "" {
+				fmt.Fprintln(&text, "Number:", acc.Number)
+			} else {
+				fmt.Fprintln(&text, "ACI:", acc.ACI)
+			}
+		}
+		return result{rows, text.String()}, nil
+	case "register", "verify":
+		return a.registration(ctx, id, cmd, p)
+	}
+	acc, err := a.open(id)
+	if err != nil {
+		return result{}, err
+	}
+	acc.mu.Lock()
+	defer acc.mu.Unlock()
+	c := acc.Client
+	switch cmd {
+	case "listDevices":
+		devices, err := c.Devices(ctx)
+		if err != nil {
+			return result{}, err
+		}
+		for _, d := range devices {
+			rows = append(rows, object{"id": d.ID, "name": nullable(d.Name), "createdTimestamp": d.Created, "lastSeenTimestamp": d.LastSeen})
+			fmt.Fprintf(&text, "Device %d: %s\n", d.ID, d.Name)
+		}
+	case "listGroups":
+		for _, v := range p["group-id"] {
+			if _, err := groupHex(v); err != nil {
+				return result{}, err
+			}
+		}
+		groups, err := c.Groups()
+		if err != nil {
+			return result{}, err
+		}
+		for _, g := range groups {
+			gid := groupBase64(g.GroupID)
+			if p.has("group-id") && !slices.Contains(p["group-id"], gid) {
+				continue
+			}
+			rows = append(rows, object{"id": gid, "name": g.Name, "members": g.MemberACIs})
+			fmt.Fprintf(&text, "Id: %s Name: %s\n", gid, g.Name)
+		}
+	case "listContacts":
+		contacts, err := c.Contacts()
+		if err != nil {
+			return result{}, err
+		}
+		for _, x := range contacts {
+			if p.has("recipient") && !slices.Contains(p["recipient"], x.Number) && !slices.Contains(p["recipient"], x.ACI) {
+				continue
+			}
+			if p.has("name") && p.get("name") != x.Name {
+				continue
+			}
+			row := address(x.Number, x.ACI)
+			row["name"] = x.Name
+			rows = append(rows, row)
+			fmt.Fprintf(&text, "Number: %s Name: %s UUID: %s\n", x.Number, x.Name, x.ACI)
+		}
+	case "getUserStatus":
+		found, err := c.LookupNumbers(ctx, p["recipient"])
+		if err != nil {
+			return result{}, err
+		}
+		for _, number := range p["recipient"] {
+			aci, ok := found[number]
+			rows = append(rows, object{"recipient": number, "number": number, "uuid": nullable(aci), "isRegistered": ok})
+			fmt.Fprintf(&text, "%s: %t\n", number, ok)
+		}
+	case "updateContact", "updateProfile":
+		name := p.get("given-name")
+		if name == "" {
+			name = p.get("name")
+		}
+		if name == "" {
+			return result{}, errors.New("given name required")
+		}
+		if family := p.get("family-name"); family != "" {
+			if cmd == "updateProfile" {
+				name += "\x00" + family
+			} else {
+				name += " " + family
+			}
+		}
+		if cmd == "updateProfile" {
+			return empty(), c.SetProfileName(ctx, name)
+		}
+		return empty(), c.UpdateContact(ctx, p.get("recipient"), name)
+	case "removeContact":
+		return empty(), c.RemoveContact(p.get("recipient"))
+	case "sendSyncRequest":
+		return empty(), c.SyncContacts(ctx)
+	case "updateAccount":
+		var s client.AccountSettings
+		var sharing *bool
+		for k, field := range map[string]**bool{"discoverable-by-number": &s.DiscoverableByPhoneNumber, "unrestricted-unidentified-sender": &s.UnrestrictedUnidentifiedAccess, "number-sharing": &sharing} {
+			if p.has(k) {
+				v, err := strconv.ParseBool(p.get(k))
+				if err != nil {
+					return result{}, err
+				}
+				*field = &v
+			}
+		}
+		if sharing != nil {
+			if err := c.SetProfile(ctx, "", sharing); err != nil {
+				return result{}, err
+			}
+		}
+		if s.DiscoverableByPhoneNumber == nil && s.UnrestrictedUnidentifiedAccess == nil {
+			return empty(), c.UpdateAttributes(ctx)
+		}
+		return empty(), c.UpdateAccountSettings(ctx, &s)
+	default:
+		return send(ctx, c, cmd, p)
+	}
+	return result{rows, text.String()}, nil
+}
+
+func (a *app) registration(ctx context.Context, id, cmd string, p options) (result, error) {
+	if len(id) < 8 || len(id) > 16 || id[0] != '+' || strings.Trim(id[1:], "0123456789") != "" {
+		return result{}, errors.New("specify an E.164 --account")
+	}
+	path := filepath.Join(a.dir, id+".session")
+	c := a.newClient()
+	defer c.Close()
+	if cmd == "register" {
+		list, err := client.ListAccounts(a.dir)
+		if err != nil {
+			return result{}, err
+		}
+		for _, x := range list {
+			if x.Number == id {
+				return result{}, errors.New("account already registered")
+			}
+		}
+		if err := os.MkdirAll(a.dir, 0700); err != nil {
+			return result{}, err
+		}
+		session, err := c.RequestRegistration(ctx, id, p.yes("voice"), p.get("captcha"))
+		if err != nil {
+			return result{}, err
+		}
+		f, err := os.CreateTemp(a.dir, "registration-*")
+		if err != nil {
+			return result{}, err
+		}
+		defer os.Remove(f.Name())
+		_, err = f.WriteString(session)
+		closeErr := f.Close()
+		if err != nil || closeErr != nil {
+			return result{}, errors.Join(err, closeErr)
+		}
+		return empty(), os.Rename(f.Name(), path)
+	}
+	session, err := os.ReadFile(path)
+	if err != nil {
+		return result{}, fmt.Errorf("run register first: %w", err)
+	}
+	if err = c.VerifyRegistration(ctx, id, string(session), p.get("recipient")); err != nil {
+		return result{}, err
+	}
+	return empty(), os.Remove(path)
+}

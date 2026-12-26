@@ -3,6 +3,7 @@ LIBSIGNAL_VERSION := v0.110.0
 LIBSIGNAL_BIN_URL := https://github.com/gwillem/libsignal-bin/releases/download/$(LIBSIGNAL_VERSION)
 LIB_DIR           := internal/libsignal/lib
 HEADER        := $(LIB_DIR)/libsignal-ffi.h
+OBJCOPY ?= $(shell command -v llvm-objcopy || command -v llvm-objcopy-18 || echo "$$(brew --prefix llvm)/bin/llvm-objcopy")
 export PATH := $(HOME)/.cargo/bin:$(PATH)
 # Detect current platform
 UNAME_S := $(shell uname -s)
@@ -66,7 +67,9 @@ deps-linux-arm64 deps-linux-amd64 deps-darwin-arm64: header
 	cd $(LIBSIGNAL_SRC) && $(BUILD_ENV) cargo build --locked --release \
 		--target $(TARGET) --manifest-path rust/bridge/ffi/Cargo.toml
 	mkdir -p $(LIB_DIR)/$(@:deps-%=%)
-	cp $(LIBSIGNAL_SRC)/target/$(TARGET)/release/libsignal_ffi.a $(LIB_DIR)/$(@:deps-%=%)/
+	$(OBJCOPY) --remove-section=.llvmbc --remove-section=.llvmcmd \
+		--remove-section=__LLVM,__bitcode --remove-section=__LLVM,__cmdline \
+		$(LIBSIGNAL_SRC)/target/$(TARGET)/release/libsignal_ffi.a $(LIB_DIR)/$(@:deps-%=%)/libsignal_ffi.a
 
 header: $(LIBSIGNAL_SRC)/rust/bridge/ffi/Cargo.toml
 	test "$$(git -C $(LIBSIGNAL_SRC) rev-parse HEAD)" = "$$(git -C $(LIBSIGNAL_SRC) rev-parse '$(LIBSIGNAL_VERSION)^{commit}')"
@@ -84,3 +87,7 @@ test:
 
 clean:
 	rm -rf $(LIB_DIR)/darwin-arm64 $(LIB_DIR)/linux-amd64 $(LIB_DIR)/linux-arm64 $(HEADER)
+
+.PHONY: signal-cli
+signal-cli:
+	go build -o signal-cli ./cmd/signal-cli

@@ -1,0 +1,202 @@
+package main
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+// Both the command line and RPC decoder use the same per-command option definitions.
+// A trailing ? denotes a switch, + a list, and * an optional listener address.
+const targets = "group-id:g+ note-to-self? notify-self?"
+const receiveOpts = "ignore-attachments? ignore-stories? ignore-avatars? ignore-stickers? send-read-receipts?"
+const globals = "account:a data-dir:d config:c output:o verbose:v? log-file service-environment trust-new-identities version? help:h?"
+
+var commands = map[string]string{
+	"version": "", "listAccounts": "", "listDevices": "", "link": "name:n", "register": "voice:v? captcha", "verify": "",
+	"updateAccount": "discoverable-by-number unrestricted-unidentified-sender number-sharing",
+	"updateProfile": "name given-name family-name", "updateContact": "name given-name family-name", "removeContact": "",
+	"listContacts": "name detailed? all-recipients:a?", "listGroups": "group-id:g+ detailed:d?", "getUserStatus": "", "sendSyncRequest": "",
+	"send":         targets + " message:m message-from-stdin? timestamp edit-timestamp no-urgent? quote-timestamp quote-author quote-message preview-url preview-title preview-description",
+	"sendReaction": targets + " emoji:e target-author:a target-timestamp:t remove:r?",
+	"sendTyping":   "group-id:g stop:s?", "sendReceipt": "target-timestamp:t+ type",
+	"remoteDelete":               "group-id:g+ target-timestamp:t",
+	"sendPollCreate":             targets + " question:q option:o+ no-multi?",
+	"sendPollVote":               targets + " poll-author poll-timestamp option:o+ vote-count",
+	"sendPollTerminate":          targets + " poll-timestamp",
+	"sendPinMessage":             targets + " target-author:a target-timestamp:t pin-duration:d",
+	"sendUnpinMessage":           targets + " target-author:a target-timestamp:t",
+	"sendAdminDelete":            "group-id:g target-author:a target-timestamp:t",
+	"sendMessageRequestResponse": "group-id:g type", "sendPaymentNotification": "receipt note",
+	"receive": receiveOpts + " timeout:t max-messages",
+	"daemon":  receiveOpts + " socket* tcp* http* receive-mode no-receive-stdout? sse-keepalive-interval",
+	"jsonRpc": receiveOpts + " receive-mode",
+}
+
+type options map[string][]string
+
+func (o options) get(key string) string {
+	if len(o[key]) > 0 {
+		return o[key][0]
+	}
+	return ""
+}
+func (o options) has(k string) bool { return len(o[k]) > 0 }
+func (o options) yes(k string) bool { return o.get(k) == "true" }
+func (o options) integer(k string, def int64) (int64, error) {
+	if !o.has(k) {
+		return def, nil
+	}
+	n, err := strconv.ParseInt(o.get(k), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("invalid --%s", k)
+	}
+	return n, nil
+}
+
+type option struct {
+	name string
+	kind byte
+}
+
+func schema(spec string) map[string]option {
+	out := map[string]option{}
+	for _, f := range strings.Fields(spec) {
+		kind := byte('=')
+		if strings.ContainsRune("?+*", rune(f[len(f)-1])) {
+			kind = f[len(f)-1]
+			f = f[:len(f)-1]
+		}
+		name, short, _ := strings.Cut(f, ":")
+		def := option{name, kind}
+		out["--"+name] = def
+		if short != "" {
+			out["-"+short] = def
+		}
+	}
+	return out
+}
+func isFlag(v string) bool { return len(v) > 1 && v[0] == '-' && !unicode.IsDigit(rune(v[1])) }
+
+func parse(args []string) (options, string, options, error) {
+	global, p := options{}, options{}
+	current := global
+	specs := schema(globals)
+	cmd := ""
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			p["recipient"] = append(p["recipient"], args[i+1:]...)
+			break
+		}
+		if !isFlag(arg) {
+			if cmd == "" {
+				cmd = arg
+				spec, found := commands[cmd]
+				if !found {
+					return nil, "", nil, fmt.Errorf("unknown command %q", cmd)
+				}
+				current = p
+				specs = schema(spec + " help:h?")
+				continue
+			}
+			p["recipient"] = append(p["recipient"], arg)
+			continue
+		}
+		name, value, set := strings.Cut(arg, "=")
+		if cmd == "" && (name == "-vv" || name == "-vvv") {
+			name = "-v"
+		}
+		def, ok := specs[name]
+		if !ok {
+			return nil, "", nil, fmt.Errorf("unknown option %s", name)
+		}
+		if def.kind == '?' {
+			if set {
+				return nil, "", nil, fmt.Errorf("%s takes no value", name)
+			}
+			current[def.name] = []string{"true"}
+			continue
+		}
+		if !set {
+			if i+1 < len(args) && !isFlag(args[i+1]) {
+				i++
+				value = args[i]
+			} else if def.kind != '*' {
+				return nil, "", nil, fmt.Errorf("missing value for %s", name)
+			}
+		}
+		if def.kind == '+' {
+			current[def.name] = append(current[def.name], value)
+			for !set && i+1 < len(args) && !isFlag(args[i+1]) {
+				i++
+				current[def.name] = append(current[def.name], args[i])
+			}
+		} else {
+			current[def.name] = []string{value}
+		}
+	}
+	if global.yes("version") {
+		cmd = "version"
+	}
+	if global.yes("help") || p.yes("help") {
+		return global, cmd, p, nil
+	}
+	if cmd == "" {
+		return nil, "", nil, fmt.Errorf("command required")
+	}
+	if err := validateArgs(cmd, p); err != nil {
+		return nil, "", nil, err
+	}
+	return global, cmd, p, nil
+}
+
+func validateArgs(cmd string, p options) error {
+	n := len(p["recipient"])
+	switch cmd {
+	case "verify", "updateContact", "removeContact", "sendReceipt", "sendPaymentNotification":
+		if n != 1 {
+			return fmt.Errorf("%s needs exactly one argument", cmd)
+		}
+	case "listContacts":
+	case "getUserStatus":
+		if n == 0 {
+			return fmt.Errorf("specify recipients")
+		}
+	case "send", "remoteDelete", "sendReaction", "sendTyping", "sendPollCreate", "sendPollVote", "sendPollTerminate", "sendPinMessage", "sendUnpinMessage", "sendAdminDelete", "sendMessageRequestResponse":
+		if n == 0 && !p.has("group-id") && !p.yes("note-to-self") {
+			return fmt.Errorf("missing recipient or group")
+		}
+		if cmd == "sendAdminDelete" && (n != 0 || !p.has("group-id")) {
+			return fmt.Errorf("admin delete requires a group")
+		}
+	default:
+		if n > 0 {
+			return fmt.Errorf("unexpected argument for %s", cmd)
+		}
+	}
+	return nil
+}
+
+func usage(cmd string) string {
+	spec := globals
+	if cmd != "" {
+		spec = commands[cmd]
+	}
+	var names []string
+	for k := range schema(spec) {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	if cmd != "" {
+		return "usage: signal-cli [options] " + cmd + " [arguments]\nOptions: " + strings.Join(names, " ")
+	}
+	var list []string
+	for name := range commands {
+		list = append(list, name)
+	}
+	sort.Strings(list)
+	return "usage: signal-cli [options] command [arguments]\nOptions: " + strings.Join(names, " ") + "\nCommands: " + strings.Join(list, " ")
+}

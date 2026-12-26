@@ -1,0 +1,167 @@
+package main
+
+import (
+	"context"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	client "github.com/gwillem/signal-go"
+	"github.com/gwillem/signal-go/internal/proto"
+)
+
+func uuidString(raw []byte, legacy string) string {
+	if id, err := uuid.FromBytes(raw); err == nil {
+		return id.String()
+	}
+	return legacy
+}
+
+func envelope(c *client.Client, m client.Message) object {
+	when := m.Timestamp.UnixMilli()
+	e := object{"source": identifier(m.SenderNumber, m.Sender), "sourceNumber": nullable(m.SenderNumber), "sourceUuid": m.Sender, "sourceName": nullable(m.SenderName), "sourceDevice": m.Device, "timestamp": when}
+	switch {
+	case m.Receipt != nil:
+		r := m.Receipt.GetType()
+		e["receiptMessage"] = object{"when": when, "timestamps": m.Receipt.Timestamp, "isDelivery": r == proto.ReceiptMessage_DELIVERY, "isRead": r == proto.ReceiptMessage_READ, "isViewed": r == proto.ReceiptMessage_VIEWED}
+	case m.Typing != nil:
+		t := object{"action": m.Typing.GetAction().String(), "timestamp": m.Typing.GetTimestamp()}
+		if len(m.Typing.GroupId) > 0 {
+			t["groupId"] = groupBase64(hex.EncodeToString(m.Typing.GroupId))
+		}
+		e["typingMessage"] = t
+	case m.Story != nil:
+		e["storyMessage"] = object{"allowsReplies": m.Story.GetAllowsReplies(), "textAttachment": m.Story.GetTextAttachment().GetText()}
+	default:
+		dm := m.Data
+		data := object{"timestamp": when, "message": nullable(m.Body), "expiresInSeconds": dm.GetExpireTimer(), "viewOnce": dm.GetIsViewOnce()}
+		if m.GroupID != "" {
+			data["groupInfo"] = object{"groupId": groupBase64(m.GroupID), "groupName": m.GroupName, "type": "DELIVER"}
+		}
+		if r := dm.GetReaction(); r != nil {
+			aci := uuidString(r.TargetAuthorAciBinary, r.GetTargetAuthorAci())
+			data["reaction"] = object{"emoji": r.GetEmoji(), "targetAuthor": identifier(c.LookupNumber(aci), aci), "targetSentTimestamp": r.GetTargetSentTimestamp(), "isRemove": r.GetRemove()}
+		}
+		if del := dm.GetDelete(); del != nil {
+			data["remoteDelete"] = object{"timestamp": del.GetTargetSentTimestamp()}
+		}
+		if q := dm.GetQuote(); q != nil {
+			data["quote"] = object{"id": q.GetId(), "authorUuid": uuidString(q.AuthorAciBinary, q.GetAuthorAci()), "text": q.GetText()}
+		}
+		if poll := dm.GetPollCreate(); poll != nil {
+			data["pollCreate"] = object{"question": poll.GetQuestion(), "allowMultiple": poll.GetAllowMultiple(), "options": poll.Options}
+		}
+		if vote := dm.GetPollVote(); vote != nil {
+			data["pollVote"] = object{"targetAuthor": uuidString(vote.TargetAuthorAciBinary, ""), "targetSentTimestamp": vote.GetTargetSentTimestamp(), "optionIndexes": vote.OptionIndexes, "voteCount": vote.GetVoteCount()}
+		}
+		if end := dm.GetPollTerminate(); end != nil {
+			data["pollTerminate"] = object{"targetSentTimestamp": end.GetTargetSentTimestamp()}
+		}
+		if len(dm.GetAttachments()) > 0 {
+			var attachments []object
+			for _, f := range dm.Attachments {
+				attachments = append(attachments, object{"contentType": f.GetContentType(), "filename": f.GetFileName(), "size": f.GetSize(), "id": f.GetCdnKey()})
+			}
+			data["attachments"] = attachments
+		}
+		switch {
+		case m.IsSync:
+			data["destination"] = identifier(m.SyncToNumber, m.SyncTo)
+			data["destinationNumber"] = nullable(m.SyncToNumber)
+			data["destinationUuid"] = nullable(m.SyncTo)
+			e["syncMessage"] = object{"sentMessage": data}
+		case m.EditTarget > 0:
+			e["editMessage"] = object{"targetSentTimestamp": m.EditTarget, "dataMessage": data}
+		default:
+			e["dataMessage"] = data
+		}
+	}
+	return object{"account": identifier(c.Number(), c.ACI()), "envelope": e}
+}
+
+func eventResult(c *client.Client, m client.Message) result {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Envelope from: %s (device: %d)\nTimestamp: %d\n", identifier(m.SenderNumber, m.Sender), m.Device, m.Timestamp.UnixMilli())
+	if m.Body != "" {
+		fmt.Fprintln(&b, "Body:", m.Body)
+	}
+	if m.GroupID != "" {
+		fmt.Fprintln(&b, "Group id:", groupBase64(m.GroupID))
+	}
+	if m.Typing != nil {
+		fmt.Fprintln(&b, "Typing:", m.Typing.GetAction())
+	}
+	if m.Receipt != nil {
+		fmt.Fprintln(&b, "Receipt:", m.Receipt.GetType(), m.Receipt.Timestamp)
+	}
+	return result{envelope(c, m), b.String() + "\n"}
+}
+
+func processEvent(ctx context.Context, acc *account, p options, m client.Message) (result, error) {
+	if m.Story != nil && p.yes("ignore-stories") {
+		return result{}, nil
+	}
+	if p.yes("send-read-receipts") && m.Data != nil && !m.IsSync {
+		acc.mu.Lock()
+		_, err := send(ctx, acc.Client, "sendReceipt", options{"recipient": {m.Sender}, "target-timestamp": {fmt.Sprint(m.Timestamp.UnixMilli())}})
+		acc.mu.Unlock()
+		if err != nil {
+			return result{}, err
+		}
+	}
+	return eventResult(acc.Client, m), nil
+}
+
+func (a *app) receive(ctx context.Context, p options, out io.Writer, asJSON bool) error {
+	seconds, err := p.integer("timeout", 5)
+	if err != nil {
+		return err
+	}
+	max, err := p.integer("max-messages", -1)
+	if err != nil {
+		return err
+	}
+	acc, err := a.open(a.id)
+	if err != nil {
+		return err
+	}
+	if max == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var timer *time.Timer
+	if seconds >= 0 {
+		timer = time.AfterFunc(time.Duration(seconds)*time.Second, cancel)
+		defer timer.Stop()
+	}
+	for m, err := range acc.ReceiveEvents(ctx) {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if timer != nil {
+			timer.Reset(time.Duration(seconds) * time.Second)
+		}
+		r, err := processEvent(ctx, acc, p, m)
+		if err != nil {
+			return err
+		}
+		if r.value == nil {
+			continue
+		}
+		if err := r.write(out, asJSON); err != nil {
+			return err
+		}
+		max--
+		if max == 0 {
+			break
+		}
+	}
+	return nil
+}

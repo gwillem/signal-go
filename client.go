@@ -231,6 +231,12 @@ func Open(number string, opts ...Option) (*Client, error) {
 // with the Signal server. The onQR callback is called with the device link
 // URI for display as a QR code.
 func (c *Client) Link(ctx context.Context, onQR func(uri string)) error {
+	return c.LinkWithName(ctx, onQR, func() (string, error) { return c.deviceName, nil })
+}
+
+// LinkWithName obtains a device label after provisioning, allowing RPC clients
+// to supply it in a second request before this device is registered.
+func (c *Client) LinkWithName(ctx context.Context, onQR func(string), name func() (string, error)) error {
 	cb := &linkCallbacks{onQR: onQR}
 	result, err := signalservice.RunProvisioning(ctx, c.provisioningURL, cb, c.tlsConfig)
 	if err != nil {
@@ -238,7 +244,14 @@ func (c *Client) Link(ctx context.Context, onQR func(uri string)) error {
 	}
 	c.data = result.Data
 
-	reg, err := signalservice.RegisterLinkedDevice(ctx, c.apiURL, result.Data, c.deviceName, c.tlsConfig)
+	label, err := name()
+	if err != nil {
+		return err
+	}
+	if label == "" {
+		label = c.deviceName
+	}
+	reg, err := signalservice.RegisterLinkedDevice(ctx, c.apiURL, result.Data, label, c.tlsConfig)
 	if err != nil {
 		return fmt.Errorf("client: register device: %w", err)
 	}
