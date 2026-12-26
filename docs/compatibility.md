@@ -21,7 +21,7 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | listIdentities, trust | Version 2 safety numbers, serialized public keys, QR comparison and local verification status. No verification sync. |
 | getUserStatus, submitRateLimitChallenge | Phone discovery, username and username link lookup, CAPTCHA submission. |
 | listContacts, updateContact, removeContact, block, unblock | Names, nicknames, notes, hiding, local removal, forgetting, synchronized blocking and versioned timers. Profile details and internal flags are partial. |
-| sendContacts, sendSyncRequest | Binary contact records with inline avatars and timers. Requests contacts, block lists, settings and keys. Group discovery uses storage. |
+| sendContacts, sendSyncRequest | Binary contact records with inline avatars and timers. Requests contacts, block lists, settings and keys. Primary devices respond to linked-device requests, including installed stickers. Group discovery uses storage. |
 | updateProfile, getAvatar | Names, about text, emoji, avatar upload and removal. Retrieve profile, contact and group avatars. Signed MobileCoin profile addresses tested offline. |
 | listGroups | Refreshes membership, admins, description and expiry for listed groups. A forbidden group retains its local name with isMember false. Includes pending and banned members, permissions, labels and active invite links. |
 | send | Direct, group, note to self, attachments, view once, editing, quoting, mentions, formatting link previews, private reply quotes, sticker and story contexts, voice notes, dimensions and BlurHash. End-session archives local sessions. Image detection covers PNG, JPEG and GIF. |

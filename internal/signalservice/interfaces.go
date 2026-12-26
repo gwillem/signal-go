@@ -29,7 +29,7 @@ type wsConn interface {
 // receiverDataStore is the data store interface needed by Receiver.
 type receiverDataStore interface {
 	SaveContactTimer(string, uint32, uint32) error
-	SetMasterKey([]byte) error
+	SetSyncKeys([]byte, string, []byte) error
 	SaveStickerPack(store.StickerPack) error
 	BlockList() (store.BlockList, error)
 	SaveBlockList(store.BlockList) error

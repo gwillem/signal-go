@@ -25,6 +25,7 @@ import (
 // enrichment, and retry receipts. It is created by Service.ReceiveMessages and
 // operates against interfaces to enable testing with mocks.
 type Receiver struct {
+	replyToSync       func(context.Context, string, uint32, proto.SyncMessage_Request_Type) error
 	ignoreAvatars     bool
 	applyNumberChange func(*proto.SyncMessage_PniChangeNumber, string) error
 	dataStore         receiverDataStore
@@ -94,12 +95,12 @@ func (s *Service) ReceiveMessages(ctx context.Context) iter.Seq2[Message, error]
 		logf(s.logger, "connected, waiting for messages")
 
 		r := &Receiver{ignoreAvatars: s.ignoreAvatars,
-			applyNumberChange: s.applyNumberChange,
-			dataStore:         s.store,
-			cryptoStore:       s.store,
-			logger:            s.logger,
-			debugDir:          s.debugDir,
-			localACI:          s.localACI, localDeviceID: s.localDeviceID,
+			applyNumberChange: s.applyNumberChange, replyToSync: s.replyToSync,
+			dataStore:   s.store,
+			cryptoStore: s.store,
+			logger:      s.logger,
+			debugDir:    s.debugDir,
+			localACI:    s.localACI, localDeviceID: s.localDeviceID,
 			tlsConfig:          s.tlsConfig,
 			sendRetryReceipt:   s.sendRetryReceipt,
 			handleRetryReceipt: s.handleRetryReceipt,
@@ -355,6 +356,9 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 		if senderACI == "" || senderACI != r.localACI {
 			return nil, fmt.Errorf("sync message from a different account")
 		}
+		if req := sm.GetRequest(); req != nil && r.replyToSync != nil {
+			return nil, r.replyToSync(ctx, senderACI, senderDevice, req.GetType())
+		}
 		if change := sm.GetPniChangeNumber(); change != nil {
 			if senderDevice != 1 || r.localDeviceID == 1 || r.applyNumberChange == nil {
 				return nil, fmt.Errorf("unauthorized number change")
@@ -434,7 +438,7 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 				}
 			}
 			if len(master) > 0 {
-				return nil, r.dataStore.SetMasterKey(master)
+				return nil, r.dataStore.SetSyncKeys(master, keys.GetAccountEntropyPool(), keys.MediaRootBackupKey)
 			}
 		}
 		// SyncMessage.Contacts: contact sync from primary device.

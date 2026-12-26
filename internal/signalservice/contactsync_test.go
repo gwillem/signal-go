@@ -128,3 +128,39 @@ func TestContactStreamRoundtrip(t *testing.T) {
 		t.Fatal("incorrect contact")
 	}
 }
+
+func TestPrimarySyncReplies(t *testing.T) {
+	st, err := store.Open(t.TempDir() + "/account.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	s := Service{store: st, localDeviceID: 1, localACI: "self"}
+	if err := st.UpdateConfiguration(store.Configuration{ReadReceipts: pb.Bool(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveStickerPack(store.StickerPack{ID: make([]byte, 16), Key: make([]byte, 32), Installed: true}); err != nil {
+		t.Fatal(err)
+	}
+	replies, err := s.syncReplies(proto.SyncMessage_Request_CONFIGURATION)
+	if err != nil || len(replies) != 2 || !replies[0].Configuration.GetReadReceipts() || len(replies[1].StickerPackOperation) != 1 {
+		t.Fatal("configuration reply", err)
+	}
+	if err := st.SaveAccount(&store.Account{ACI: "self", DeviceID: 1, MasterKey: make([]byte, 32), AccountEntropyPool: "pool", MediaRootBackupKey: make([]byte, 32)}); err != nil {
+		t.Fatal(err)
+	}
+	replies, err = s.syncReplies(proto.SyncMessage_Request_KEYS)
+	if err != nil || len(replies) != 1 || replies[0].Keys.GetAccountEntropyPool() != "pool" || replies[0].Keys.Master != nil || len(replies[0].Keys.MediaRootBackupKey) != 32 {
+		t.Fatal("keys reply", err)
+	}
+	for _, test := range []struct {
+		local  int
+		sender string
+		device uint32
+	}{{1, "peer", 2}, {1, "self", 1}, {1, "self", 0}, {2, "self", 3}} {
+		s.localDeviceID = test.local
+		if err := s.replyToSync(t.Context(), test.sender, test.device, proto.SyncMessage_Request_KEYS); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

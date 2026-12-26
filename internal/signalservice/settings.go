@@ -125,8 +125,7 @@ func (s *Service) UpdateConfiguration(ctx context.Context, cfg store.Configurati
 	if err != nil {
 		return err
 	}
-	return s.sendSync(ctx, &proto.SyncMessage{Configuration: &proto.SyncMessage_Configuration{
-		ReadReceipts: cfg.ReadReceipts, TypingIndicators: cfg.TypingIndicators, UnidentifiedDeliveryIndicators: cfg.UnidentifiedDeliveryIndicators, LinkPreviews: cfg.LinkPreviews}})
+	return s.sendSync(ctx, configurationMessage(cfg))
 }
 
 // Ignore blocked senders and groups before saving profile keys or downloading media.

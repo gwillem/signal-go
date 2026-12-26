@@ -196,3 +196,8 @@
 
 - Extracted all 57 documented commands and 309 applicable command and option spellings from the v0.14.11 command reference and Java subparsers. Stored the fixture in cmd/signal-cli/testdata and added a Go regression test. Moved aliases into the shared schema. Tested all command help paths.
 - Aligned group listings with the Java JSON and plain formats, including access lost to a group. Added multiple targets for message request responses. Native tests passed. The fixture checks names and option availability. Behavioral comparisons remain separate.
+
+## 2026-12-26 · Primary sync responses
+
+- Compared Android SyncMessageProcessor and MultiDeviceKeysUpdateJob. Respond to contact, block list, configuration, sticker and storage key requests only on the primary and only for a linked device on the same account. Persist the synced entropy pool and media key alongside the storage key.
+- Native suite passed including configuration and pack pairing, key storage, and rejection of requests from other accounts and invalid devices. Built the updated CLI.

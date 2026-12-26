@@ -2,7 +2,7 @@ package store
 
 import (
 	"database/sql"
-	"encoding/base64"
+
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -94,13 +94,21 @@ func AccountIdentifiers(path string) (string, string, error) {
 	return number, aci, err
 }
 
-// SetMasterKey updates just the linked-device storage key, preserving concurrent
-// changes to unrelated settings.
-func (s *Store) SetMasterKey(key []byte) error {
-	if len(key) != 32 {
-		return fmt.Errorf("invalid storage master key")
+// SetSyncKeys updates linked-device keys atomically without overwriting
+// concurrent changes to the rest of the account.
+func (s *Store) SetSyncKeys(master []byte, pool string, media []byte) error {
+	if len(master) != 32 || len(media) != 0 && len(media) != 32 {
+		return fmt.Errorf("invalid storage sync key length")
 	}
-	_, err := s.db.Exec("UPDATE account SET value=json_set(CAST(value AS TEXT),'$.masterKey',?) WHERE key=?", base64.StdEncoding.EncodeToString(key), accountKey)
+	patch := map[string]any{"masterKey": master, "accountEntropyPool": pool}
+	if len(media) > 0 {
+		patch["mediaRootBackupKey"] = media
+	}
+	data, err := json.Marshal(patch)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec("UPDATE account SET value=json_patch(CAST(value AS TEXT),?) WHERE key=?", string(data), accountKey)
 	return err
 }
 

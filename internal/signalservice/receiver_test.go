@@ -882,7 +882,12 @@ func TestServiceID(t *testing.T) {
 	}
 }
 
-func (m *mockDataStore) SetMasterKey(key []byte) error { m.account.MasterKey = key; return nil }
+func (m *mockDataStore) SetSyncKeys(key []byte, pool string, media []byte) error {
+	m.account.MasterKey = key
+	m.account.AccountEntropyPool = pool
+	m.account.MediaRootBackupKey = media
+	return nil
+}
 
 func (m *mockDataStore) BlockList() (store.BlockList, error)           { return m.blocked, nil }
 func (m *mockDataStore) SaveBlockList(list store.BlockList) error      { m.blocked = list; return nil }

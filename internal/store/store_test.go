@@ -743,11 +743,11 @@ func TestLinkedMasterKeySync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = st.SetMasterKey(key); err != nil {
+	if err = st.SetSyncKeys(key, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", key); err != nil {
 		t.Fatal(err)
 	}
 	acct, err := st.LoadAccount()
-	if err != nil || acct.Password != "retained" || len(acct.MasterKey) != 32 || string(acct.MasterKey) != string(key) {
+	if err != nil || acct.Password != "retained" || len(acct.AccountEntropyPool) != 64 || len(acct.MediaRootBackupKey) != 32 || len(acct.MasterKey) != 32 || string(acct.MasterKey) != string(key) {
 		t.Fatal("storage key update failed")
 	}
 	if _, err := libsignal.StorageMasterKey("invalid"); err == nil {
