@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gwillem/signal-go/internal/libsignal"
-	"github.com/gwillem/signal-go/internal/store"
 )
 
 // CDSIAuthResponse holds the temporary CDSI credentials.
@@ -104,10 +103,7 @@ func (s *Service) LookupNumbers(
 
 		// Save to contact store for future lookups.
 		if s.store != nil {
-			if err := s.store.SaveContact(&store.Contact{
-				ACI:    serviceID,
-				Number: e164,
-			}); err != nil {
+			if err := s.store.SetContactNumber(serviceID, e164); err != nil {
 				logf(s.logger, "cdsi: save contact %s: %v", e164, err)
 			}
 		}

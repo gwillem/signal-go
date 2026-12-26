@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"iter"
 	"log"
-	"os"
+
 	"path/filepath"
 	"strings"
 	"sync"
@@ -40,6 +40,8 @@ type Client struct {
 	wsURL             string
 	tlsConfig         *tls.Config
 	dbPath            string
+	dataDir           string
+	deviceName        string
 	debugDir          string
 	logger            *log.Logger
 	data              *provisioncrypto.ProvisionData
@@ -62,7 +64,7 @@ type Client struct {
 
 // initService creates the Service after credentials are known (called from Link/Load).
 func (c *Client) initService() {
-	libsignal.SetCallbackLogger(c.logger)
+	c.store.SetLogger(c.logger)
 	c.service = signalservice.NewService(signalservice.ServiceConfig{
 		APIURL:        c.apiURL,
 		WSURL:         c.wsURL,
@@ -185,6 +187,7 @@ func WithDebugDir(path string) Option {
 // NewClient creates a new Signal client.
 func NewClient(opts ...Option) *Client {
 	c := &Client{
+		dataDir: store.DefaultDataDir(), deviceName: "signal-go",
 		provisioningURL: defaultProvisioningURL,
 		apiURL:          defaultAPIURL,
 		wsURL:           defaultWSURL,
@@ -196,14 +199,27 @@ func NewClient(opts ...Option) *Client {
 	return c
 }
 
-// Open opens an existing account by phone number (e.g. "+31647272794").
+func (c *Client) setPNI(key []byte) error {
+	if len(key) == 0 {
+		return nil
+	}
+	priv, err := libsignal.DeserializePrivateKey(key)
+	if err != nil {
+		return fmt.Errorf("client: deserialize PNI identity key: %w", err)
+	}
+	defer priv.Destroy()
+	return c.store.SetPNIIdentity(priv, uint32(c.pniRegistrationID))
+}
+
+// Open selects an existing account by phone number or ACI.
 // It finds the database in the default data directory, opens it, and loads credentials.
 func Open(number string, opts ...Option) (*Client, error) {
-	dbPath, err := discoverDBByNumber(number)
+	c := NewClient(opts...)
+	dbPath, err := c.findAccount(number)
 	if err != nil {
 		return nil, err
 	}
-	c := NewClient(append(opts, WithDBPath(dbPath))...)
+	c.dbPath = dbPath
 	if err := c.Load(); err != nil {
 		return nil, err
 	}
@@ -222,7 +238,7 @@ func (c *Client) Link(ctx context.Context, onQR func(uri string)) error {
 	}
 	c.data = result.Data
 
-	reg, err := signalservice.RegisterLinkedDevice(ctx, c.apiURL, result.Data, "signal-go", c.tlsConfig)
+	reg, err := signalservice.RegisterLinkedDevice(ctx, c.apiURL, result.Data, c.deviceName, c.tlsConfig)
 	if err != nil {
 		return fmt.Errorf("client: register device: %w", err)
 	}
@@ -255,6 +271,9 @@ func (c *Client) Link(ctx context.Context, onQR func(uri string)) error {
 		return fmt.Errorf("client: set identity: %w", err)
 	}
 
+	if err := c.setPNI(result.Data.PNIIdentityKeyPrivate); err != nil {
+		return err
+	}
 	if err := c.saveAccount(); err != nil {
 		return err
 	}
@@ -277,6 +296,39 @@ func (c *Client) Register(
 		return fmt.Errorf("client: register: %w", err)
 	}
 
+	return c.completeRegistration(ctx, number, reg)
+}
+
+// RequestRegistration starts a separate register/verify flow. Treat the returned session as private.
+func (c *Client) RequestRegistration(ctx context.Context, number string, voice bool, captcha string) (string, error) {
+	if !isE164(number) {
+		return "", fmt.Errorf("expected E.164 account number")
+	}
+	transport := "sms"
+	if voice {
+		transport = "voice"
+	}
+	return signalservice.RequestRegistration(ctx, c.apiURL, number, transport, func() (string, error) {
+		if captcha == "" {
+			return "", fmt.Errorf("captcha required, use --captcha")
+		}
+		return strings.TrimPrefix(captcha, "signalcaptcha://"), nil
+	}, c.tlsConfig, c.logger)
+}
+
+// VerifyRegistration completes a pending registration and stores credentials.
+func (c *Client) VerifyRegistration(ctx context.Context, number, id, code string) error {
+	if !isE164(number) || id == "" || code == "" {
+		return fmt.Errorf("account, session and verification code are required")
+	}
+	reg, err := signalservice.VerifyRegistration(ctx, c.apiURL, number, id, strings.ReplaceAll(code, "-", ""), c.tlsConfig, c.logger)
+	if err != nil {
+		return err
+	}
+	return c.completeRegistration(ctx, number, reg)
+}
+
+func (c *Client) completeRegistration(ctx context.Context, number string, reg *signalservice.PrimaryRegistrationResult) error {
 	c.deviceID = reg.DeviceID
 	c.aci = reg.ACI
 	c.pni = reg.PNI
@@ -305,6 +357,9 @@ func (c *Client) Register(
 		return fmt.Errorf("client: set identity: %w", err)
 	}
 
+	if err := c.setPNI(reg.PNIIdentityKeyPrivate); err != nil {
+		return err
+	}
 	// Save account with locally generated identity keys and profile key.
 	acct := &store.Account{
 		Number:                number,
@@ -335,9 +390,14 @@ func (c *Client) storePrimaryPreKeys(reg *signalservice.PrimaryRegistrationResul
 // Load opens an existing database and loads credentials without re-linking.
 // If no explicit DB path is set, it discovers the most recent account database
 // in the default data directory.
-func (c *Client) Load() error {
+func (c *Client) Load() (loadErr error) {
+	defer func() {
+		if loadErr != nil && c.store != nil {
+			c.Close()
+		}
+	}()
 	if c.dbPath == "" {
-		discovered, err := discoverDB()
+		discovered, err := c.findAccount("")
 		if err != nil {
 			return fmt.Errorf("client: %w", err)
 		}
@@ -363,6 +423,8 @@ func (c *Client) Load() error {
 	c.pni = acct.PNI
 	c.password = acct.Password
 	c.deviceID = acct.DeviceID
+	c.registrationID = acct.RegistrationID
+	c.pniRegistrationID = acct.PNIRegistrationID
 
 	// Set up ACI identity key for the store.
 	identityPriv, err := libsignal.DeserializePrivateKey(acct.ACIIdentityKeyPrivate)
@@ -386,19 +448,9 @@ func (c *Client) Load() error {
 	}
 	identityPriv.Destroy()
 
-	// Set up PNI identity key for the store (if available).
-	if len(acct.PNIIdentityKeyPrivate) > 0 {
-		pniPriv, err := libsignal.DeserializePrivateKey(acct.PNIIdentityKeyPrivate)
-		if err != nil {
-			return fmt.Errorf("client: deserialize PNI identity key: %w", err)
-		}
-		if err := c.store.SetPNIIdentity(pniPriv, uint32(acct.PNIRegistrationID)); err != nil {
-			pniPriv.Destroy()
-			return fmt.Errorf("client: set PNI identity: %w", err)
-		}
-		pniPriv.Destroy()
+	if err := c.setPNI(acct.PNIIdentityKeyPrivate); err != nil {
+		return err
 	}
-
 	c.initService()
 	return nil
 }
@@ -414,7 +466,10 @@ func (c *Client) Close() error {
 		c.asyncCtx = nil
 	}
 	if c.store != nil {
-		return c.store.Close()
+		err := c.store.Close()
+		c.store = nil
+		c.service = nil
+		return err
 	}
 	return nil
 }
@@ -822,7 +877,10 @@ func (c *Client) openStore() error {
 		if c.aci != "" {
 			name = c.aci
 		}
-		dir := store.DefaultDataDir()
+		dir := c.dataDir
+		if !filepath.IsLocal(name) || filepath.Base(name) != name {
+			return fmt.Errorf("invalid account identifier")
+		}
 		dbPath = filepath.Join(dir, name+".db")
 	}
 
@@ -1016,96 +1074,6 @@ func (c *Client) SetProfile(ctx context.Context, name string, numberSharing *boo
 		PhoneNumberSharing: numberSharing,
 	}
 	return c.service.SetProfile(ctx, acct.ACI, acct.ProfileKey, opts)
-}
-
-// discoverDB finds the .db file in the default data directory.
-// Returns an error if no database files exist or if multiple exist (ambiguous).
-func discoverDB() (string, error) {
-	dbFiles, err := listDBFiles()
-	if err != nil {
-		return "", err
-	}
-
-	if len(dbFiles) == 0 {
-		return "", fmt.Errorf("no account database found in %s (run 'sgnl link' first)", store.DefaultDataDir())
-	}
-	if len(dbFiles) > 1 {
-		// List accounts with phone numbers for better UX
-		var lines []string
-		for _, path := range dbFiles {
-			number := getAccountNumber(path)
-			if number != "" {
-				lines = append(lines, fmt.Sprintf("%s (%s)", number, filepath.Base(path)))
-			} else {
-				lines = append(lines, filepath.Base(path))
-			}
-		}
-		return "", fmt.Errorf("multiple accounts found, specify which one with --account <number> or --db <path>:\n  %s",
-			strings.Join(lines, "\n  "))
-	}
-	return dbFiles[0], nil
-}
-
-// discoverDBByNumber finds a database file by phone number.
-// Returns empty string if not found.
-func discoverDBByNumber(number string) (string, error) {
-	// Normalize number (ensure + prefix)
-	if !strings.HasPrefix(number, "+") {
-		number = "+" + number
-	}
-
-	dbFiles, err := listDBFiles()
-	if err != nil {
-		return "", err
-	}
-
-	for _, path := range dbFiles {
-		if getAccountNumber(path) == number {
-			return path, nil
-		}
-	}
-	return "", fmt.Errorf("no account found for number %s", number)
-}
-
-// listDBFiles returns all .db files in the default data directory.
-func listDBFiles() ([]string, error) {
-	dir := store.DefaultDataDir()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("read data dir %s: %w", dir, err)
-	}
-
-	var dbFiles []string
-	for _, e := range entries {
-		if e.IsDir() || filepath.Ext(e.Name()) != ".db" {
-			continue
-		}
-		// Skip WAL and SHM files
-		name := e.Name()
-		if strings.HasSuffix(name, "-wal") || strings.HasSuffix(name, "-shm") {
-			continue
-		}
-		dbFiles = append(dbFiles, filepath.Join(dir, name))
-	}
-	return dbFiles, nil
-}
-
-// getAccountNumber opens a database and returns the phone number, or empty string on error.
-func getAccountNumber(dbPath string) string {
-	s, err := store.Open(dbPath)
-	if err != nil {
-		return ""
-	}
-	defer s.Close()
-
-	acct, err := s.LoadAccount()
-	if err != nil || acct == nil {
-		return ""
-	}
-	return acct.Number
 }
 
 type linkCallbacks struct {

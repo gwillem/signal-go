@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"slices"
 
 	"github.com/gwillem/signal-go/internal/libsignal"
@@ -68,6 +69,20 @@ func RegisterPrimary(
 	tlsConf *tls.Config,
 	logger *log.Logger,
 ) (*PrimaryRegistrationResult, error) {
+	session, err := RequestRegistration(ctx, apiURL, number, transport, getCaptcha, tlsConf, logger)
+	if err != nil {
+		return nil, err
+	}
+	// Step 4: Get code from user and submit (PUT /v1/verification/session/{sessionId}/code).
+	code, err := getCode()
+	if err != nil {
+		return nil, fmt.Errorf("primary registration: get code from user: %w", err)
+	}
+	return VerifyRegistration(ctx, apiURL, number, session, code, tlsConf, logger)
+}
+
+// RequestRegistration requests an SMS or voice code and returns its session ID.
+func RequestRegistration(ctx context.Context, apiURL, number, transport string, getCaptcha func() (string, error), tlsConf *tls.Config, logger *log.Logger) (string, error) {
 	t := NewTransport(apiURL, tlsConf, logger)
 
 	// Step 1: Create verification session (POST /v1/verification/session).
@@ -75,67 +90,70 @@ func RegisterPrimary(
 	sessionReq := &verificationSessionRequest{Number: number}
 	respBody, status, err := t.PostJSON(ctx, "/v1/verification/session", sessionReq, nil)
 	if err != nil {
-		return nil, fmt.Errorf("primary registration: create session: %w", err)
+		return "", fmt.Errorf("primary registration: create session: %w", err)
 	}
 	if status != http.StatusOK {
-		return nil, fmt.Errorf("primary registration: create session: status %d: %s", status, respBody)
+		return "", fmt.Errorf("primary registration: create session: status %d: %s", status, respBody)
 	}
 	var session verificationSessionResponse
 	if err := json.Unmarshal(respBody, &session); err != nil {
-		return nil, fmt.Errorf("primary registration: unmarshal session: %w", err)
+		return "", fmt.Errorf("primary registration: unmarshal session: %w", err)
 	}
-	logf(logger, "session created: id=%s allowedToRequestCode=%v requestedInformation=%v",
-		session.ID, session.AllowedToRequestCode, session.RequestedInformation)
+	if session.ID == "" {
+		return "", fmt.Errorf("missing registration session ID")
+	}
 
 	// Step 2: Handle CAPTCHA if required before requesting code.
 	if slices.Contains(session.RequestedInformation, "captcha") {
 		logf(logger, "CAPTCHA required before requesting code")
 		captchaToken, err := getCaptcha()
 		if err != nil {
-			return nil, fmt.Errorf("primary registration: get captcha: %w", err)
+			return "", fmt.Errorf("primary registration: get captcha: %w", err)
 		}
 		// PATCH /v1/verification/session/{sessionId}
-		respBody, status, err = t.PatchJSON(ctx, "/v1/verification/session/"+session.ID, &updateSessionRequest{
+		respBody, status, err = t.PatchJSON(ctx, "/v1/verification/session/"+url.PathEscape(session.ID), &updateSessionRequest{
 			Captcha: captchaToken,
 		}, nil)
 		if err != nil {
-			return nil, fmt.Errorf("primary registration: submit captcha: %w", err)
+			return "", fmt.Errorf("primary registration: submit captcha: %w", err)
 		}
 		if status != http.StatusOK {
-			return nil, fmt.Errorf("primary registration: submit captcha: status %d: %s", status, respBody)
+			return "", fmt.Errorf("primary registration: submit captcha: status %d: %s", status, respBody)
 		}
 		if err := json.Unmarshal(respBody, &session); err != nil {
-			return nil, fmt.Errorf("primary registration: unmarshal session: %w", err)
+			return "", fmt.Errorf("primary registration: unmarshal session: %w", err)
 		}
 		logf(logger, "CAPTCHA submitted, session updated: allowedToRequestCode=%v", session.AllowedToRequestCode)
 	}
 
 	// Step 3: Request verification code (POST /v1/verification/session/{sessionId}/code).
 	if !session.AllowedToRequestCode {
-		return nil, fmt.Errorf("primary registration: not allowed to request code (session: %+v)", session)
+		return "", fmt.Errorf("primary registration: not allowed to request code (session: %+v)", session)
 	}
 	logf(logger, "requesting %s verification code", transport)
 	codeReq := &requestVerificationCodeRequest{Transport: transport, Client: "android-2024-01"}
-	respBody, status, err = t.PostJSON(ctx, "/v1/verification/session/"+session.ID+"/code", codeReq, nil)
+	respBody, status, err = t.PostJSON(ctx, "/v1/verification/session/"+url.PathEscape(session.ID)+"/code", codeReq, nil)
 	if err != nil {
-		return nil, fmt.Errorf("primary registration: request code: %w", err)
+		return "", fmt.Errorf("primary registration: request code: %w", err)
 	}
 	if status != http.StatusOK {
-		return nil, fmt.Errorf("primary registration: request code: status %d: %s", status, respBody)
+		return "", fmt.Errorf("primary registration: request code: status %d: %s", status, respBody)
 	}
 	if err := json.Unmarshal(respBody, &session); err != nil {
-		return nil, fmt.Errorf("primary registration: unmarshal session: %w", err)
+		return "", fmt.Errorf("primary registration: unmarshal session: %w", err)
 	}
 	logf(logger, "verification code requested")
 
-	// Step 4: Get code from user and submit (PUT /v1/verification/session/{sessionId}/code).
-	code, err := getCode()
-	if err != nil {
-		return nil, fmt.Errorf("primary registration: get code from user: %w", err)
-	}
+	return session.ID, nil
+}
+
+// VerifyRegistration completes a previously requested verification session.
+func VerifyRegistration(ctx context.Context, apiURL, number, id, code string, tlsConf *tls.Config, logger *log.Logger) (*PrimaryRegistrationResult, error) {
+	t := NewTransport(apiURL, tlsConf, logger)
+	session := verificationSessionResponse{ID: id}
 	logf(logger, "submitting verification code")
 	submitReq := &submitVerificationCodeRequest{Code: code}
-	respBody, status, err = t.PutJSON(ctx, "/v1/verification/session/"+session.ID+"/code", submitReq, nil)
+	respBody, status, err := t.PutJSON(ctx, "/v1/verification/session/"+url.PathEscape(session.ID)+"/code", submitReq, nil)
 	if err != nil {
 		return nil, fmt.Errorf("primary registration: submit code: %w", err)
 	}

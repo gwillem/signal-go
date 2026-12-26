@@ -3,6 +3,8 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +17,7 @@ import (
 // Store wraps a SQLite database and implements all libsignal store interfaces
 // plus account credential management.
 type Store struct {
+	logger           *log.Logger
 	db               *sql.DB
 	identityKeyBytes []byte // cached serialized ACI identity key from account table
 	registrationID   uint32 // cached ACI registration ID from account table
@@ -110,7 +113,19 @@ func Open(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("store: create dir: %w", err)
 	}
 
-	db, err := sql.Open("sqlite", dbPath)
+	abs, err := filepath.Abs(dbPath)
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(abs, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := file.Close(); err != nil {
+		return nil, err
+	}
+	uri := url.URL{Scheme: "file", Path: abs, RawQuery: "_pragma=busy_timeout(5000)"}
+	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, fmt.Errorf("store: open db: %w", err)
 	}
@@ -119,13 +134,6 @@ func Open(dbPath string) (*Store, error) {
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store: set WAL mode: %w", err)
-	}
-
-	// Set busy timeout so concurrent writers retry instead of failing immediately.
-	// CGO callbacks from libsignal may fire concurrently during message decryption.
-	if _, err := db.Exec("PRAGMA busy_timeout=5000"); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("store: set busy timeout: %w", err)
 	}
 
 	if _, err := db.Exec(schema); err != nil {
@@ -222,3 +230,6 @@ func (s *Store) SetPNIIdentity(keyPair *libsignal.PrivateKey, registrationID uin
 	s.pniRegID = registrationID
 	return nil
 }
+
+func (s *Store) SetLogger(l *log.Logger)     { s.logger = l }
+func (s *Store) CallbackLogger() *log.Logger { return s.logger }

@@ -94,3 +94,38 @@ func (s *Store) SaveContacts(contacts []*Contact) error {
 	}
 	return nil
 }
+
+func (s *Store) ListContacts() ([]Contact, error) {
+	rows, err := s.db.Query("SELECT aci,number,name FROM contact ORDER BY aci")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []Contact
+	for rows.Next() {
+		var c Contact
+		if err := rows.Scan(&c.ACI, &c.Number, &c.Name); err != nil {
+			return nil, err
+		}
+		result = append(result, c)
+	}
+	return result, rows.Err()
+}
+
+func (s *Store) SetContactName(id, name string) error {
+	_, err := s.db.Exec("INSERT INTO contact (aci,name) VALUES (?,?) ON CONFLICT(aci) DO UPDATE SET name=excluded.name", id, name)
+	return err
+}
+
+func (s *Store) SetContactNumber(id, number string) error {
+	_, err := s.db.Exec("INSERT INTO contact (aci,number) VALUES (?,?) ON CONFLICT(aci) DO UPDATE SET number=excluded.number", id, number)
+	return err
+}
+
+func (s *Store) RemoveContact(id string) error {
+	if id == "" {
+		return fmt.Errorf("empty contact")
+	}
+	_, err := s.db.Exec("DELETE FROM contact WHERE aci=? OR number=?", id, id)
+	return err
+}

@@ -92,17 +92,12 @@ import (
 	"unsafe"
 )
 
-// callbackLogger is an optional logger for CGO callback diagnostics.
-// Set via SetCallbackLogger. When nil, callback errors are silent
-// (the -1 return code still propagates to Rust/libsignal).
-var callbackLogger *log.Logger
-
-// SetCallbackLogger sets the logger for CGO callback error diagnostics.
-func SetCallbackLogger(l *log.Logger) { callbackLogger = l }
-
-func callbackErrf(format string, args ...any) {
-	if callbackLogger != nil {
-		callbackLogger.Printf(format, args...)
+// Keep callback diagnostics scoped to the account that owns the store.
+func callbackErrf(store any, format string, args ...any) {
+	if source, ok := store.(interface{ CallbackLogger() *log.Logger }); ok {
+		if logger := source.CallbackLogger(); logger != nil {
+			logger.Printf(format, args...)
+		}
 	}
 }
 
@@ -115,7 +110,7 @@ func goLoadSession(ctx unsafe.Pointer, recordp *C.SignalMutPointerSessionRecord,
 	rec, err := store.LoadSession(addr)
 	addr.ptr = nil // prevent Destroy of borrowed pointer
 	if err != nil {
-		callbackErrf("load_session: %v", err)
+		callbackErrf(store, "load_session: %v", err)
 		return -1
 	}
 	if rec != nil {
@@ -132,7 +127,7 @@ func goStoreSession(ctx unsafe.Pointer, address *C.SignalProtocolAddress, record
 	// Serialize the borrowed C pointer to bytes — pass directly to store
 	var buf C.SignalOwnedBuffer
 	if err := wrapError(C.signal_session_record_serialize(&buf, C.SignalConstPointerSessionRecord{raw: record})); err != nil {
-		callbackErrf("store_session: serialize: %v", err)
+		callbackErrf(store, "store_session: serialize: %v", err)
 		return -1
 	}
 	data := freeOwnedBuffer(buf)
@@ -140,7 +135,7 @@ func goStoreSession(ctx unsafe.Pointer, address *C.SignalProtocolAddress, record
 	err := store.StoreSession(addr, data)
 	addr.ptr = nil
 	if err != nil {
-		callbackErrf("store_session: store: %v", err)
+		callbackErrf(store, "store_session: store: %v", err)
 		return -1
 	}
 	return 0
@@ -153,7 +148,7 @@ func goGetIdentityKeyPair(ctx unsafe.Pointer, keyp *C.SignalPairOfMutPointerPriv
 	store := restorePointer(ctx).(IdentityKeyStore)
 	key, err := store.GetIdentityKeyPair()
 	if err != nil {
-		callbackErrf("get_identity_key_pair: %v", err)
+		callbackErrf(store, "get_identity_key_pair: %v", err)
 		return -1
 	}
 	if key == nil {
@@ -162,7 +157,7 @@ func goGetIdentityKeyPair(ctx unsafe.Pointer, keyp *C.SignalPairOfMutPointerPriv
 	pub, err := key.PublicKey()
 	if err != nil {
 		key.Destroy()
-		callbackErrf("get_identity_key_pair: %v", err)
+		callbackErrf(store, "get_identity_key_pair: %v", err)
 		return -1
 	}
 	// Both allocations transfer to Rust.
@@ -176,7 +171,7 @@ func goGetLocalRegistrationId(ctx unsafe.Pointer, idp *C.uint32_t) C.int {
 	store := restorePointer(ctx).(IdentityKeyStore)
 	id, err := store.GetLocalRegistrationID()
 	if err != nil {
-		callbackErrf("get_local_registration_id: %v", err)
+		callbackErrf(store, "get_local_registration_id: %v", err)
 		return -1
 	}
 	*idp = C.uint32_t(id)
@@ -191,7 +186,7 @@ func goSaveIdentityKey(ctx unsafe.Pointer, out *C.uint8_t, address *C.SignalProt
 	// Serialize the borrowed C pointer to bytes — pass directly to store
 	var buf C.SignalOwnedBuffer
 	if err := wrapError(C.signal_publickey_serialize(&buf, C.SignalConstPointerPublicKey{raw: key})); err != nil {
-		callbackErrf("save_identity_key: serialize public key: %v", err)
+		callbackErrf(store, "save_identity_key: serialize public key: %v", err)
 		return -1
 	}
 	data := freeOwnedBuffer(buf)
@@ -199,7 +194,7 @@ func goSaveIdentityKey(ctx unsafe.Pointer, out *C.uint8_t, address *C.SignalProt
 	replaced, err := store.SaveIdentityKey(addr, data)
 	addr.ptr = nil
 	if err != nil {
-		callbackErrf("save_identity_key: store: %v", err)
+		callbackErrf(store, "save_identity_key: store: %v", err)
 		return -1
 	}
 
@@ -219,7 +214,7 @@ func goGetIdentityKey(ctx unsafe.Pointer, keyp *C.SignalMutPointerPublicKey, add
 	key, err := store.GetIdentityKey(addr)
 	addr.ptr = nil
 	if err != nil {
-		callbackErrf("get_identity_key: %v", err)
+		callbackErrf(store, "get_identity_key: %v", err)
 		return -1
 	}
 	if key != nil {
@@ -237,7 +232,7 @@ func goIsTrustedIdentity(ctx unsafe.Pointer, out *C.bool, address *C.SignalProto
 	addr.ptr = nil
 	pub.ptr = nil // prevent Destroy of borrowed pointer
 	if err != nil {
-		callbackErrf("is_trusted_identity: %v", err)
+		callbackErrf(store, "is_trusted_identity: %v", err)
 		return -1
 	}
 	*out = C.bool(trusted)
@@ -251,7 +246,7 @@ func goLoadPreKey(ctx unsafe.Pointer, recordp *C.SignalMutPointerPreKeyRecord, i
 	store := restorePointer(ctx).(PreKeyStore)
 	rec, err := store.LoadPreKey(uint32(id))
 	if err != nil {
-		callbackErrf("load_pre_key(%d): %v", id, err)
+		callbackErrf(store, "load_pre_key(%d): %v", id, err)
 		return -1
 	}
 	if rec != nil {
@@ -386,7 +381,7 @@ func goLoadSenderKey(ctx unsafe.Pointer, recordp *C.SignalMutPointerSenderKeyRec
 	rec, err := store.LoadSenderKey(addr, distID)
 	addr.ptr = nil // prevent Destroy of borrowed pointer
 	if err != nil {
-		callbackErrf("load_sender_key: %v", err)
+		callbackErrf(store, "load_sender_key: %v", err)
 		return -1
 	}
 	if rec != nil {

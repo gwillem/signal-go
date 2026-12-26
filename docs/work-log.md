@@ -17,3 +17,9 @@
 - Built the v0.110.0 static archive on Linux amd64 musl. Ported string, fixed-array, identity key pair and session calls. Updated tests to pass both peers. C now checks the callback initializers against the header.
 - The first upgraded test exposed an unpinned Go pointer in callback context setup. Moved cgo.Handle storage to C-owned memory. All packages passed `make test` after that correction.
 - Audited the upstream Swift CDSI ownership rules, freed transferred entry lists, and handled late lookup results. Started a second native build through the updated Makefile for a clean test run.
+
+## 2026-12-26 · Account handling
+
+- Native `make deps` completed. A concurrent test overlapped store edits and reported stale imports. A fresh `make test TEST_FLAGS=-count=1` passed across all packages.
+- Added read-only number and ACI discovery, explicit data directories, private database creation, busy timeout per SQLite connection and account-scoped callback logging. Partial contact updates preserve profile keys and names. Initialized PNI credentials immediately after registration and linking.
+- Split primary registration and verification at the existing session boundary, checked against RegistrationApi.kt. Added offline tests for selector and contact behavior and verification rejection.

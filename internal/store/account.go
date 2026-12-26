@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"path/filepath"
 )
 
 // Account holds all post-link credentials needed to authenticate and operate.
@@ -62,4 +64,24 @@ func (s *Store) LoadAccount() (*Account, error) {
 		return nil, fmt.Errorf("store: unmarshal account: %w", err)
 	}
 	return &acct, nil
+}
+
+// AccountIdentifiers only reads the two public selectors, without schema changes.
+func AccountIdentifiers(path string) (string, string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", "", err
+	}
+	uri := url.URL{Scheme: "file", Path: abs, RawQuery: "mode=ro"}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return "", "", err
+	}
+	defer db.Close()
+	var number, aci string
+	err = db.QueryRow("SELECT coalesce(json_extract(CAST(value AS TEXT),'$.number'),''), json_extract(CAST(value AS TEXT),'$.aci') FROM account WHERE key=?", accountKey).Scan(&number, &aci)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	return number, aci, err
 }
