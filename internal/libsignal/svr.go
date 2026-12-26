@@ -90,3 +90,10 @@ func RegistrationLockToken(master [32]byte) ([32]byte, error) {
 	err := wrapError(C.signal_svr_key_derive_registration_lock((*C.SignalType_FixedArray32_uint8_t)(unsafe.Pointer(&out)), (*[32]C.uchar)(unsafe.Pointer(&master))))
 	return out, err
 }
+
+// RegistrationRecoveryPassword uses the account's existing SVR master key.
+func RegistrationRecoveryPassword(master [32]byte) ([32]byte, error) {
+	var out [32]byte
+	err := wrapError(C.signal_svr_key_derive_registration_recovery_password((*C.SignalType_FixedArray32_uint8_t)(unsafe.Pointer(&out)), (*[32]C.uchar)(unsafe.Pointer(&master))))
+	return out, err
+}

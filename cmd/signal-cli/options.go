@@ -43,7 +43,7 @@ var commands = map[string]string{
 	"listAccounts":               "",
 	"listDevices":                "",
 	"link":                       "name:n",
-	"register":                   "voice:v? captcha",
+	"register":                   "voice:v? captcha reregister? recovery-key totp",
 	"verify":                     "pin:p",
 	"updateAccount":              "username:u delete-username? device-name:n discoverable-by-number unrestricted-unidentified-sender number-sharing",
 	"updateProfile":              "name given-name family-name about about-emoji mobile-coin-address avatar remove-avatar?",

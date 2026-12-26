@@ -14,7 +14,7 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | Commands | Coverage and limits |
 | --- | --- |
 | version, listAccounts, link | Plain and JSON account listings. Link prints a device URI. Version includes a Go suffix. |
-| register, verify | Separate sessions, SMS or voice and CAPTCHA. Supports verification with an SVR2 registration-lock PIN. Untested against live registration. |
+| register, verify | Separate sessions, SMS or voice and CAPTCHA. Supports re-registration, ACI recovery with a recovery key and optional TOTP, and verification with an SVR2 registration-lock PIN. Close active account clients before re-registering. Untested against live registration. |
 | unregister, deleteLocalAccountData | Registration guard and explicit override. Server deletion and unregistration have no live destructive tests. |
 | listDevices, updateDevice, removeDevice, addDevice | Primary-side v1 device links.  Linked device names, IDs, last seen, rename and primary-only removal. Creation time may be zero for encrypted values. |
 | updateAccount, updateConfiguration | Device name and selected privacy and messaging preferences. Username reservation, confirmation, share links and deletion. Remote username changes untested. |

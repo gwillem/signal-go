@@ -186,3 +186,8 @@
 
 - Checked Android AccountApi, ProfileCipher, MobileCoinPublicAddressProfileUtil and native libsignal APIs. Added nickname and exact username reservations, links, deletion and signed MobileCoin profile updates. Username hashes and link ciphertext go to the server. Link entropy remains local.
 - Native suite passed including real libsignal username candidate generation and link round trips, field length, signature and overlong address rejection. No live account changes.
+
+## 2026-12-26 · Registration recovery
+
+- Checked Android RegistrationApiV2 and MasterKey and Java RegistrationManagerImpl. Added --reregister and ACI-based --recovery-key with optional --totp. Existing identities and profile keys are reused. Atomic registration accepts the signed and last-resort keys in the initial request, eliminating two failure points before local credential storage.
+- The mock checked the ACI authorization header, omission of phone discoverability and verification session, TOTP, registration-lock retry, preserved profile key, numberless response, and rejection of malformed recovery keys. Tests passed with vet. Neither live primary was re-registered. Support for accounts without a phone number beyond registration remains partial.

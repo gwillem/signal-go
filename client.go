@@ -359,9 +359,52 @@ func (c *Client) VerifyRegistrationWithPIN(ctx context.Context, number, id, code
 	if !isE164(number) || id == "" || code == "" {
 		return fmt.Errorf("account, session and verification code are required")
 	}
-	reg, err := signalservice.VerifyRegistrationWithPIN(ctx, c.apiURL, number, id, strings.ReplaceAll(code, "-", ""), pin, c.tlsConfig, c.logger)
+	return c.finishRegistration(ctx, signalservice.RegistrationOptions{Identifier: number, Session: id, Code: strings.ReplaceAll(code, "-", ""), PIN: pin})
+}
+
+// RecoverRegistration registers an account by ACI using the Signal recovery key.
+// The caller should use a fresh Client and guard against unintended re-registration.
+func (c *Client) RecoverRegistration(ctx context.Context, aci, pool string, totp *int) error {
+	id, err := uuid.Parse(aci)
+	if err != nil || id == uuid.Nil || pool == "" {
+		return fmt.Errorf("recovery requires an ACI and recovery key")
+	}
+	return c.finishRegistration(ctx, signalservice.RegistrationOptions{Identifier: id.String(), RecoveryKey: pool, TOTP: totp})
+}
+
+func (c *Client) finishRegistration(ctx context.Context, o signalservice.RegistrationOptions) error {
+	if c.store != nil {
+		return fmt.Errorf("use a new client for registration")
+	}
+	list, err := ListAccounts(c.dataDir)
 	if err != nil {
 		return err
+	}
+	for _, info := range list {
+		if info.Number != o.Identifier && info.ACI != o.Identifier {
+			continue
+		}
+		if o.Previous != nil {
+			return fmt.Errorf("ambiguous registration identifier")
+		}
+		st, err := store.Open(info.path)
+		if err != nil {
+			return err
+		}
+		o.Previous, err = st.LoadAccount()
+		st.Close()
+		if err != nil {
+			return err
+		}
+		c.dbPath = info.path
+	}
+	reg, err := signalservice.FinishRegistration(ctx, c.apiURL, o, c.tlsConfig, c.logger)
+	if err != nil {
+		return err
+	}
+	number := reg.Number
+	if number == "" && o.RecoveryKey == "" {
+		number = o.Identifier
 	}
 	return c.completeRegistration(ctx, number, reg)
 }
@@ -413,10 +456,23 @@ func (c *Client) completeRegistration(ctx context.Context, number string, reg *s
 		PNIIdentityKeyPublic:  reg.PNIIdentityKeyPublic,
 		ProfileKey:            reg.ProfileKey,
 	}
+	previous, err := c.store.LoadAccount()
+	if err != nil {
+		return err
+	}
+	if previous != nil && previous.ACI == reg.ACI {
+		acct.MasterKey = previous.MasterKey
+		acct.AccountEntropyPool = previous.AccountEntropyPool
+		acct.MediaRootBackupKey = previous.MediaRootBackupKey
+		acct.Username, acct.UsernameLink = previous.Username, previous.UsernameLink
+	}
 	if len(reg.RecoveredMasterKey) == 32 {
 		acct.MasterKey = reg.RecoveredMasterKey
-		acct.MediaRootBackupKey = make([]byte, 32)
-		rand.Read(acct.MediaRootBackupKey)
+		acct.AccountEntropyPool = reg.AccountEntropyPool
+		if len(acct.MediaRootBackupKey) == 0 {
+			acct.MediaRootBackupKey = make([]byte, 32)
+			rand.Read(acct.MediaRootBackupKey)
+		}
 	} else if err := signalservice.InitPrimarySecrets(acct); err != nil {
 		return fmt.Errorf("client: primary secrets: %w", err)
 	}

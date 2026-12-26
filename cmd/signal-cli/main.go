@@ -19,6 +19,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/google/uuid"
 	client "github.com/gwillem/signal-go"
 	"github.com/gwillem/signal-go/internal/store"
 )
@@ -266,6 +267,14 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 		}
 		return result{rows, text.String()}, nil
 	case "register", "verify":
+		// A cached client would keep using the old credentials after re-registration.
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		for _, acc := range a.accounts {
+			if id == acc.ACI() || id == acc.Number() {
+				return result{}, errors.New("close this account before registering again")
+			}
+		}
 		return a.registration(ctx, id, cmd, p)
 	}
 	acc, err := a.open(id)
@@ -561,7 +570,25 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 }
 
 func (a *app) registration(ctx context.Context, id, cmd string, p options) (result, error) {
-	if len(id) < 8 || len(id) > 16 || id[0] != '+' || strings.Trim(id[1:], "0123456789") != "" {
+	var totp *int
+	if p.has("totp") {
+		value := p.get("totp")
+		if !p.has("recovery-key") || len(value) != 6 || strings.Trim(value, "0123456789") != "" {
+			return result{}, errors.New("--totp requires --recovery-key and six decimal digits")
+		}
+		n, _ := strconv.Atoi(value)
+		totp = &n
+	}
+	if p.has("recovery-key") {
+		if p.yes("voice") || p.has("captcha") {
+			return result{}, errors.New("--recovery-key cannot be combined with --voice or --captcha")
+		}
+		aci, err := uuid.Parse(id)
+		if err != nil || aci == uuid.Nil {
+			return result{}, errors.New("recovery requires an ACI account identifier")
+		}
+		id = aci.String()
+	} else if len(id) < 8 || len(id) > 16 || id[0] != '+' || strings.Trim(id[1:], "0123456789") != "" {
 		return result{}, errors.New("specify an E.164 --account")
 	}
 	path := filepath.Join(a.dir, id+".session")
@@ -573,9 +600,14 @@ func (a *app) registration(ctx context.Context, id, cmd string, p options) (resu
 			return result{}, err
 		}
 		for _, x := range list {
-			if x.Number == id {
-				return result{}, errors.New("account already registered")
+			if x.Number == id || x.ACI == id {
+				if !p.yes("reregister") {
+					return result{}, errors.New("account already registered, use --reregister to register again")
+				}
 			}
+		}
+		if p.has("recovery-key") {
+			return empty(), c.RecoverRegistration(ctx, id, p.get("recovery-key"), totp)
 		}
 		if err := os.MkdirAll(a.dir, 0700); err != nil {
 			return result{}, err

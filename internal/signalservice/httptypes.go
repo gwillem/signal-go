@@ -24,6 +24,7 @@ type RegisterRequest struct {
 
 // AccountAttributes describes the account properties for registration.
 type AccountAttributes struct {
+	RecoveryPassword               string       `json:"recoveryPassword,omitempty"`
 	RegistrationLock               string       `json:"registrationLock,omitempty"`
 	RegistrationID                 int          `json:"registrationId"`
 	PNIRegistrationID              int          `json:"pniRegistrationId"`
@@ -39,6 +40,8 @@ type AccountAttributes struct {
 
 // Capabilities declares supported features.
 type Capabilities struct {
+	SPQR                     bool `json:"spqr,omitempty"`
+	OptionalPhoneNumber      bool `json:"optionalPhoneNumber,omitempty"`
 	Storage                  bool `json:"storage"`
 	VersionedExpirationTimer bool `json:"versionedExpirationTimer"`
 	AttachmentBackfill       bool `json:"attachmentBackfill"`
@@ -162,6 +165,7 @@ type updateSessionRequest struct {
 
 // primaryRegistrationRequest registers a new primary device.
 type primaryRegistrationRequest struct {
+	TOTP                  *int               `json:"totp,omitempty"`
 	SessionID             string             `json:"sessionId,omitempty"`
 	RecoveryPassword      string             `json:"recoveryPassword,omitempty"`
 	AccountAttributes     AccountAttributes  `json:"accountAttributes"`

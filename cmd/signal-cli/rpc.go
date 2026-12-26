@@ -224,5 +224,14 @@ func (peer *rpcPeer) call(ctx context.Context, input any) (response object) {
 	if err != nil {
 		return rpcError(id, -exitCode(err), err.Error())
 	}
+	if method == "verify" || method == "register" && p.has("recovery-key") {
+		s.mu.Lock()
+		if s.allReceivers > 0 {
+			if err := s.startAccount(accountID); err != nil {
+				fmt.Fprintln(s.stderr, err)
+			}
+		}
+		s.mu.Unlock()
+	}
 	return success(r.value)
 }
