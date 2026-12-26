@@ -44,17 +44,8 @@ func (snd *Sender) sendRetryReceipt(ctx context.Context,
 	return snd.sendEncryptedMessage(ctx, senderACI, contentBytes)
 }
 
-// handleRetryReceipt processes an incoming retry receipt (DecryptionErrorMessage)
-// from a peer who couldn't decrypt our message. It archives the broken session
-// and sends a null message to establish a fresh session.
-func (snd *Sender) handleRetryReceipt(ctx context.Context,
-	requesterACI string, requesterDevice uint32,
-) error {
-	// Archive the broken session.
-	if err := snd.dataStore.ArchiveSession(requesterACI, requesterDevice); err != nil {
-		return fmt.Errorf("handle retry: archive session: %w", err)
-	}
-
+// resetSession is called only after a matching session was archived.
+func (snd *Sender) resetSession(ctx context.Context, requesterACI string, requesterDevice uint32) error {
 	// Send a null message to establish a fresh session. Start with device 1 and
 	// the requesting device to avoid an extra 409 round trip discovering it.
 	initialDevices := []int{1}
@@ -200,7 +191,11 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 			m.DestinationDeviceID, m.Type, m.DestinationRegistrationID, len(contentBytes))
 	}
 
-	return snd.sendHTTPMessage(ctx, recipient, msgList)
+	err = snd.sendHTTPMessage(ctx, recipient, msgList)
+	if err == nil && snd.remember != nil {
+		snd.remember(msgList)
+	}
+	return err
 }
 
 // encryptForDevices also builds per-device sync messages embedded in a number change.

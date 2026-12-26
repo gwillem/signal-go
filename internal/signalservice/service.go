@@ -21,6 +21,7 @@ import (
 // Service provides high-level access to the Signal API.
 // It owns the transport, store, and authentication credentials.
 type Service struct {
+	sendLog        bool
 	numberChanged  func(string)
 	ignoreAvatars  bool
 	receiveStories bool
@@ -40,6 +41,7 @@ type Service struct {
 
 // ServiceConfig holds configuration for creating a Service.
 type ServiceConfig struct {
+	SendLog        bool
 	NumberChanged  func(string)
 	ReceiveStories bool
 	IgnoreAvatars  bool
@@ -56,7 +58,7 @@ type ServiceConfig struct {
 
 // NewService creates a new Signal API service.
 func NewService(cfg ServiceConfig) *Service {
-	s := &Service{
+	s := &Service{sendLog: cfg.SendLog,
 		numberChanged:  cfg.NumberChanged,
 		receiveStories: cfg.ReceiveStories, ignoreAvatars: cfg.IgnoreAvatars,
 		transport:     NewTransport(cfg.APIURL, cfg.HTTPTransport, cfg.Logger),
@@ -582,9 +584,27 @@ func (s *Service) sendRetryReceipt(ctx context.Context, senderACI string, sender
 	return s.sender.sendRetryReceipt(ctx, senderACI, senderDevice, content, msgType, timestamp)
 }
 
-// handleRetryReceipt delegates to sender (used as callback for Receiver).
-func (s *Service) handleRetryReceipt(ctx context.Context, requesterACI string, requesterDevice uint32) error {
-	return s.sender.handleRetryReceipt(ctx, requesterACI, requesterDevice)
+// handleRetryReceipt handles a direct-message retry from a specific device.
+func (s *Service) handleRetryReceipt(ctx context.Context, id string, device uint32, ts uint64, key *libsignal.PublicKey) error {
+	archived, err := s.store.ArchiveMatchingSession(id, device, key)
+	if err != nil {
+		return err
+	}
+	if s.sendLog {
+		data, urgent, err := s.store.SentContent(id, device, ts)
+		if err != nil {
+			return err
+		}
+		if data != nil {
+			sender := *s.sender
+			sender.nonUrgent = !urgent
+			return sender.sendWithSealedFallback(ctx, id, data, ts)
+		}
+	}
+	if !archived {
+		return nil
+	}
+	return s.sender.resetSession(ctx, id, device)
 }
 
 // isGroupID returns true if s looks like a group ID (64 hex characters = 32 bytes).

@@ -98,6 +98,17 @@ func (s *Service) SendContent(ctx context.Context, target string, group bool, co
 	if err != nil {
 		return err
 	}
+	if dm := dataMessage(msg); s.sendLog && target != s.localACI && dm != nil && !dm.GetIsViewOnce() && dm.GetExpireTimer() == 0 && dm.GroupV2 == nil {
+		snd.remember = func(list *outgoingMessageList) {
+			devices := make([]int, 0, len(list.Messages))
+			for _, m := range list.Messages {
+				devices = append(devices, m.DestinationDeviceID)
+			}
+			if err := s.store.RememberSent(target, devices, timestamp, raw, list.Urgent); err != nil {
+				logf(s.logger, "could not save sent message for retry: %v", err)
+			}
+		}
+	}
 	dumpContent(snd.debugDir, "send", target, timestamp, raw, snd.logger)
 	if err = snd.sendWithSealedFallback(ctx, target, raw, timestamp); err != nil {
 		return err
@@ -169,6 +180,7 @@ func (snd *Sender) syncDirect(ctx context.Context, target string, content *proto
 	sender.nonUrgent = true
 	sender.implicit = true
 	sender.needsSync = nil
+	sender.remember = nil
 	return sender.sendEncryptedMessageWithTimestamp(ctx, snd.localACI, raw, timestamp)
 }
 

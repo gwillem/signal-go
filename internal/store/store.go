@@ -41,6 +41,12 @@ var (
 )
 
 const schema = `
+CREATE TABLE IF NOT EXISTS send_log (
+ recipient TEXT NOT NULL, device INTEGER NOT NULL, sent INTEGER NOT NULL,
+ content BLOB NOT NULL, urgent INTEGER NOT NULL,
+ PRIMARY KEY (recipient,device,sent)
+);
+CREATE INDEX IF NOT EXISTS send_log_expiry ON send_log(sent);
 CREATE TABLE IF NOT EXISTS sticker_pack (
  id BLOB PRIMARY KEY,
  pack_key BLOB NOT NULL,
@@ -61,6 +67,9 @@ CREATE TABLE IF NOT EXISTS identity (
 	address TEXT PRIMARY KEY,
 	public_key BLOB NOT NULL
 );
+CREATE TRIGGER IF NOT EXISTS forget_sent_on_key_change BEFORE INSERT ON identity
+ WHEN EXISTS (SELECT 1 FROM identity WHERE address=NEW.address AND public_key<>NEW.public_key)
+ BEGIN DELETE FROM send_log WHERE recipient=NEW.address; END;
 CREATE TABLE IF NOT EXISTS pre_key (
 	id INTEGER PRIMARY KEY,
 	record BLOB NOT NULL
@@ -157,6 +166,10 @@ func Open(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("store: run migrations: %w", err)
 	}
 
+	if _, err := db.Exec("DELETE FROM send_log WHERE sent<?", sendLogCutoff()); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &Store{db: db}, nil
 }
 

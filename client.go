@@ -38,6 +38,7 @@ const (
 
 // Client is the main entry point for interacting with Signal.
 type Client struct {
+	sendLog           bool
 	staging           bool
 	updatedNumber     atomic.Pointer[string]
 	ignoreAvatars     bool
@@ -77,7 +78,7 @@ func (c *Client) initService() {
 	c.store.SetLogger(c.logger)
 	c.store.SetTrustPolicy(c.trustPolicy)
 	c.updatedNumber.Store(nil)
-	c.service = signalservice.NewService(signalservice.ServiceConfig{
+	c.service = signalservice.NewService(signalservice.ServiceConfig{SendLog: c.sendLog,
 		NumberChanged:  func(n string) { c.updatedNumber.Store(&n) },
 		ReceiveStories: c.receiveStories, IgnoreAvatars: c.ignoreAvatars,
 		APIURL:        c.apiURL,
@@ -1277,3 +1278,7 @@ func (c *Client) routes() http.RoundTripper {
 	}
 	return c.httpTransport
 }
+
+// WithSendLog enables temporary direct-message storage for delivery retries.
+// The CLI enables this by default. Library clients must opt in.
+func WithSendLog(enabled bool) Option { return func(c *Client) { c.sendLog = enabled } }

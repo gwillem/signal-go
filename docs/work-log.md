@@ -212,3 +212,9 @@
 
 - Checked Android's staging build settings and libsignal environment and attestation constants. Separated the staging CLI store and selected staging chat, media, storage, SVR2, sealed sender trust roots, group parameters and native network environment.
 - Native suite passed including public parameter deserialization, endpoint mapping and isolation of a live account from staging listings. No staging registration or messages.
+
+## 2026-12-26 · Receipt handling and delivery retries
+
+- Checked Android MessageContentProcessor, IncomingMessageObserver, ReceiptMessageProcessor and Java MessageSendLogStore. Replaced an unconditional session reset and ad hoc one-minute cutoff with a device check and libsignal ratchet-key comparison. A conditional delete protects a concurrently replaced session.
+- Added the CLI send log for ordinary direct messages with a 24-hour retry window. Key changes, forgetting and delivery clear entries. View-once and expiring messages, sync transcripts and groups are excluded. The library remains opt-in. Server receipts are now events, which exposed an old test expecting them to be dropped. Updated it to verify both the receipt and subsequent text.
+- Native suite passed including real libsignal retry receipts, wrong-device and stale-session handling, same-timestamp resend, and cleanup. Group sender-key resends are still missing.

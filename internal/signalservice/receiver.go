@@ -25,6 +25,7 @@ import (
 // enrichment, and retry receipts. It is created by Service.ReceiveMessages and
 // operates against interfaces to enable testing with mocks.
 type Receiver struct {
+	delivered         func(string, uint32, []uint64) error
 	staging           bool
 	replyToSync       func(context.Context, string, uint32, proto.SyncMessage_Request_Type) error
 	ignoreAvatars     bool
@@ -39,13 +40,14 @@ type Receiver struct {
 
 	// Callbacks for cross-boundary operations (provided by Service).
 	sendRetryReceipt   func(ctx context.Context, senderACI string, senderDevice uint32, content []byte, msgType uint8, timestamp uint64) error
-	handleRetryReceipt func(ctx context.Context, requesterACI string, requesterDevice uint32) error
+	handleRetryReceipt func(context.Context, string, uint32, uint64, *libsignal.PublicKey) error
 	getProfile         func(ctx context.Context, aci string, profileKey []byte) (*profileResponse, error)
 	fetchGroupDetails  func(ctx context.Context, group *store.Group) error
 }
 
 // Message represents a received Signal message.
 type Message struct {
+	ReceiptWhen  uint64                `json:"-"`
 	Data         *proto.DataMessage    `json:"-"`
 	EditTarget   uint64                `json:"-"`
 	Typing       *proto.TypingMessage  `json:"-"`
@@ -104,9 +106,9 @@ func (s *Service) ReceiveMessages(ctx context.Context) iter.Seq2[Message, error]
 			localACI:    s.localACI, localDeviceID: s.localDeviceID,
 			httpTransport:      s.httpTransport,
 			sendRetryReceipt:   s.sendRetryReceipt,
-			handleRetryReceipt: s.handleRetryReceipt,
-			getProfile:         s.GetProfile,
-			fetchGroupDetails:  s.FetchGroupDetails,
+			handleRetryReceipt: s.handleRetryReceipt, delivered: s.store.Delivered,
+			getProfile:        s.GetProfile,
+			fetchGroupDetails: s.FetchGroupDetails,
 		}
 		r.run(ctx, conn, yield)
 	}
@@ -219,6 +221,22 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 		identityStore = r.dataStore.PNI()
 	}
 
+	if envType == proto.Envelope_SERVER_DELIVERY_RECEIPT {
+		if senderACI == "" || env.GetSourceDevice() == 0 || env.GetTimestamp() == 0 {
+			return nil, nil
+		}
+		if blocked, err := r.blocked(senderACI, &proto.Content{}); err != nil || blocked {
+			return nil, err
+		}
+		receipt := &proto.ReceiptMessage{Type: proto.ReceiptMessage_DELIVERY.Enum(), Timestamp: []uint64{env.GetTimestamp()}}
+		r.recordDelivery(senderACI, env.GetSourceDevice(), receipt)
+		msg := &Message{Sender: senderACI, Device: env.GetSourceDevice(), Timestamp: time.UnixMilli(int64(env.GetTimestamp())), Receipt: receipt, ReceiptWhen: env.GetServerTimestamp()}
+		if contact, err := r.dataStore.GetContactByACI(senderACI); err == nil && contact != nil {
+			msg.SenderNumber = contact.Number
+			msg.SenderName = contact.Name
+		}
+		return msg, nil
+	}
 	// Only handle known envelope types.
 	switch envType {
 	case proto.Envelope_CIPHERTEXT, proto.Envelope_PREKEY_BUNDLE, proto.Envelope_UNIDENTIFIED_SENDER, proto.Envelope_PLAINTEXT_CONTENT:
@@ -237,6 +255,9 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 
 	// Handle PLAINTEXT_CONTENT (retry receipts).
 	if envType == proto.Envelope_PLAINTEXT_CONTENT {
+		if strings.HasPrefix(destServiceID, "PNI:") {
+			return nil, nil
+		}
 		return r.handlePlaintextContent(ctx, content, senderACI, senderDevice)
 	}
 
@@ -314,6 +335,7 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 			return nil, err
 		}
 	}
+	r.recordDelivery(senderACI, senderDevice, contentProto.ReceiptMessage)
 	if contentProto.TypingMessage != nil || contentProto.ReceiptMessage != nil || contentProto.StoryMessage != nil {
 		msg := &Message{Sender: senderACI, Device: senderDevice, Timestamp: time.UnixMilli(int64(env.GetTimestamp())), Typing: contentProto.TypingMessage, Receipt: contentProto.ReceiptMessage, Story: contentProto.StoryMessage}
 		if group := msg.Story.GetGroup(); group != nil {
@@ -455,6 +477,9 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 	// Signal-Android sends retry receipts this way (encrypted, inside Content).
 	if demBytes := contentProto.GetDecryptionErrorMessage(); len(demBytes) > 0 {
 		logf(r.logger, "received DecryptionErrorMessage in Content from=%s device=%d", senderACI, senderDevice)
+		if strings.HasPrefix(destServiceID, "PNI:") {
+			return nil, nil
+		}
 		return r.handleDecryptionErrorBytes(ctx, demBytes, senderACI, senderDevice)
 	}
 
@@ -577,6 +602,9 @@ func (r *Receiver) decryptSealedSender(ctx context.Context, content []byte, env 
 
 	case libsignal.CiphertextMessageTypePlaintext:
 		logf(r.logger, "sealed sender: processing plaintext message (retry receipt)")
+		if strings.HasPrefix(serviceID(env.DestinationServiceIdBinary, env.GetDestinationServiceId()), "PNI:") {
+			return nil, "", 0, nil, nil
+		}
 		msg, err := r.handlePlaintextContent(ctx, innerContent, senderACI, senderDevice)
 		return nil, "", 0, msg, err
 
@@ -672,24 +700,37 @@ func (r *Receiver) handleDecryptionErrorBytes(ctx context.Context, demBytes []by
 	return r.processRetryReceipt(ctx, dem, senderACI, senderDevice)
 }
 
-// processRetryReceipt handles a DecryptionErrorMessage: logs it, checks age,
-// and archives session + sends null message if fresh enough.
-func (r *Receiver) processRetryReceipt(ctx context.Context, dem *libsignal.DecryptionErrorMessage, senderACI string, senderDevice uint32) (*Message, error) {
-	ts, _ := dem.Timestamp()
-	devID, _ := dem.DeviceID()
-	logf(r.logger, "received retry receipt from=%s device=%d originalTimestamp=%d originalDevice=%d", senderACI, senderDevice, ts, devID)
-
-	// Ignore old retry receipts (older than 1 minute) to break retry loops.
-	ageMs := uint64(time.Now().UnixMilli()) - ts
-	if ageMs > 60*1000 {
-		logf(r.logger, "ignoring old retry receipt (age=%dms)", ageMs)
-		return nil, nil
+func (r *Receiver) recordDelivery(id string, device uint32, receipt *proto.ReceiptMessage) {
+	if r.delivered == nil || receipt == nil || receipt.GetType() != proto.ReceiptMessage_DELIVERY {
+		return
 	}
+	if err := r.delivered(id, device, receipt.Timestamp); err != nil {
+		logf(r.logger, "clear delivered messages: %v", err)
+	}
+}
 
-	if err := r.handleRetryReceipt(ctx, senderACI, senderDevice); err != nil {
+// A receipt for an earlier session must not invalidate a newer session.
+// Sender-key retries carry no ratchet key and must not reset direct sessions.
+func (r *Receiver) processRetryReceipt(ctx context.Context, dem *libsignal.DecryptionErrorMessage, senderACI string, senderDevice uint32) (*Message, error) {
+	device, err := dem.DeviceID()
+	if err != nil || int(device) != r.localDeviceID || senderACI == "" || senderDevice == 0 || senderDevice > 127 {
+		return nil, err
+	}
+	if blocked, err := r.blocked(senderACI, &proto.Content{}); err != nil || blocked {
+		return nil, err
+	}
+	ts, err := dem.Timestamp()
+	if err != nil || ts == 0 {
+		return nil, err
+	}
+	key, err := dem.RatchetKey()
+	if err != nil || key == nil {
+		return nil, err
+	}
+	defer key.Destroy()
+	if err := r.handleRetryReceipt(ctx, senderACI, senderDevice, ts, key); err != nil {
 		logf(r.logger, "handle retry receipt error: %v", err)
 	}
-
 	return nil, nil
 }
 

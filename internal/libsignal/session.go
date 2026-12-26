@@ -53,3 +53,10 @@ func (r *SessionRecord) Destroy() {
 		r.ptr = nil
 	}
 }
+
+// CurrentRatchetKeyMatches delegates the retry-receipt comparison to libsignal.
+func (r *SessionRecord) CurrentRatchetKeyMatches(key *PublicKey) (bool, error) {
+	var matches C.bool
+	err := wrapError(C.signal_session_record_current_ratchet_key_matches(&matches, C.SignalConstPointerSessionRecord{raw: r.ptr}, C.SignalConstPointerPublicKey{raw: key.ptr}))
+	return bool(matches), err
+}

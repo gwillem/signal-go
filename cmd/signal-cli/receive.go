@@ -30,6 +30,9 @@ func envelope(c *client.Client, m client.Message) object {
 	e := object{"source": identifier(m.SenderNumber, m.Sender), "sourceNumber": nullable(m.SenderNumber), "sourceUuid": m.Sender, "sourceName": nullable(m.SenderName), "sourceDevice": m.Device, "timestamp": when}
 	switch {
 	case m.Receipt != nil:
+		if m.ReceiptWhen != 0 {
+			when = int64(m.ReceiptWhen)
+		}
 		r := m.Receipt.GetType()
 		e["receiptMessage"] = object{"when": when, "timestamps": m.Receipt.Timestamp, "isDelivery": r == proto.ReceiptMessage_DELIVERY, "isRead": r == proto.ReceiptMessage_READ, "isViewed": r == proto.ReceiptMessage_VIEWED}
 	case m.Typing != nil:

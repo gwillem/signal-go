@@ -52,6 +52,7 @@ type account struct {
 	deleted   bool
 }
 type app struct {
+	disableSendLog bool
 	staging        bool
 	proxy          client.Option
 	ignoreAvatars  bool
@@ -63,7 +64,7 @@ type app struct {
 }
 
 func (a *app) clientOptions() []client.Option {
-	opts := []client.Option{client.WithDataDir(a.dir), client.WithReceiveStories(a.receiveStories), client.WithIgnoreAvatars(a.ignoreAvatars), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust)}
+	opts := []client.Option{client.WithSendLog(!a.disableSendLog), client.WithDataDir(a.dir), client.WithReceiveStories(a.receiveStories), client.WithIgnoreAvatars(a.ignoreAvatars), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust)}
 	if a.staging {
 		opts = append(opts, client.WithStaging())
 	}
@@ -150,7 +151,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	default:
 		return fail(errors.New("invalid trust policy"))
 	}
-	a := &app{ignoreAvatars: p.yes("ignore-avatars"), receiveStories: !p.yes("ignore-stories"), trust: g.get("trust-new-identities"), dir: g.get("data-dir"), id: g.get("account")}
+	a := &app{disableSendLog: g.yes("disable-send-log"), ignoreAvatars: p.yes("ignore-avatars"), receiveStories: !p.yes("ignore-stories"), trust: g.get("trust-new-identities"), dir: g.get("data-dir"), id: g.get("account")}
 	if g.has("tls-proxy") {
 		a.proxy, err = client.WithTLSProxy(g.get("tls-proxy"))
 		if err != nil {

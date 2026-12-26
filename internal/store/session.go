@@ -92,3 +92,41 @@ func (s *Store) EndSessions(address string) error {
 	}
 	return tx.Commit()
 }
+
+// ArchiveMatchingSession invalidates only the session identified by a retry
+// receipt. Compare the stored record again so a concurrent send cannot lose
+// the replacement session between the libsignal check and the deletion.
+func (s *Store) ArchiveMatchingSession(address string, device uint32, key *libsignal.PublicKey) (bool, error) {
+	var data []byte
+	err := s.db.QueryRow("SELECT record FROM session WHERE address=? AND device_id=?", address, device).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	record, err := libsignal.DeserializeSessionRecord(data)
+	if err != nil {
+		return false, err
+	}
+	defer record.Destroy()
+	if match, err := record.CurrentRatchetKeyMatches(key); err != nil || !match {
+		return false, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec("DELETE FROM session WHERE address=? AND device_id=? AND record=?", address, device, data)
+	if err != nil {
+		return false, err
+	}
+	if n, err := result.RowsAffected(); n == 0 || err != nil {
+		return false, err
+	}
+	if _, err = tx.Exec("DELETE FROM sender_key_shared WHERE address=?", fmt.Sprintf("%s.%d", address, device)); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}

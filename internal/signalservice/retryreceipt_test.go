@@ -168,7 +168,41 @@ func TestHandleRetryReceipt(t *testing.T) {
 		return nil
 	}
 
-	err = snd.handleRetryReceipt(context.Background(), "requester-aci", 1)
+	svc := Service{store: st, sender: snd}
+	other, err := requesterPriv.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Destroy()
+	if err = svc.handleRetryReceipt(t.Context(), "requester-aci", 1, 100, other); err != nil || nullMsgReceived {
+		t.Fatal("mismatched receipt reset the session", err)
+	}
+	ciphertext, err := libsignal.Encrypt([]byte("test"), requesterAddr, testAddress(t, "alice-aci", 1), st, st, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ciphertext.Destroy()
+	raw, err := ciphertext.Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind, err := ciphertext.Type()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dem, err := libsignal.NewDecryptionErrorMessage(raw, kind, 101, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dem.Destroy()
+	receiver := newTestReceiver(t, newMockDataStore(), st, "")
+	receiver.handleRetryReceipt = svc.handleRetryReceipt
+	receiver.localDeviceID = 2
+	if _, err = receiver.processRetryReceipt(t.Context(), dem, "requester-aci", 1); err != nil || nullMsgReceived {
+		t.Fatal("wrong device reset the session", err)
+	}
+	receiver.localDeviceID = 1
+	_, err = receiver.processRetryReceipt(t.Context(), dem, "requester-aci", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,4 +219,31 @@ func TestHandleRetryReceipt(t *testing.T) {
 	if !nullMsgReceived {
 		t.Error("expected null message to be sent")
 	}
+	// A logged direct message should be resent with the original timestamp
+	// even when a newer session has replaced the one in the receipt.
+	svc.sendLog = true
+	svc.localACI = "me"
+	svc.localDeviceID = 1
+	now := uint64(time.Now().UnixMilli())
+	var sent []uint64
+	snd.sendHTTPMessage = func(_ context.Context, _ string, list *outgoingMessageList) error {
+		sent = append(sent, list.Timestamp)
+		return nil
+	}
+	text := "resend"
+	if err := svc.SendContent(t.Context(), "requester-aci", false, &proto.Content{DataMessage: &proto.DataMessage{Body: &text}}, now, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.handleRetryReceipt(t.Context(), "requester-aci", 1, now, other); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 2 || sent[0] != now || sent[1] != now {
+		t.Fatal("incorrect resend", sent)
+	}
+	receiver.delivered = st.Delivered
+	receiver.recordDelivery("requester-aci", 1, &proto.ReceiptMessage{Type: proto.ReceiptMessage_DELIVERY.Enum(), Timestamp: []uint64{now}})
+	if err := svc.handleRetryReceipt(t.Context(), "requester-aci", 1, now, other); err != nil || len(sent) != 2 {
+		t.Fatal("resent delivered message", err)
+	}
+
 }

@@ -18,6 +18,7 @@ import (
 // Sender handles encrypting and delivering Signal messages. It operates
 // against store interfaces and uses callbacks for HTTP operations.
 type Sender struct {
+	remember                           func(*outgoingMessageList)
 	needsSync                          *bool
 	online, nonUrgent, implicit, story bool
 	dataStore                          senderDataStore
@@ -333,7 +334,11 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 
 	logf(snd.logger, "sealed sender: sending to %s (%d devices)", recipient, len(messages))
 
-	return snd.sendSealedHTTPMsg(ctx, recipient, msgList, accessKey)
+	sendErr := snd.sendSealedHTTPMsg(ctx, recipient, msgList, accessKey)
+	if sendErr == nil && snd.remember != nil {
+		snd.remember(msgList)
+	}
+	return sendErr
 }
 
 // envelopeTypeForCiphertext maps libsignal CiphertextMessage types to Signal

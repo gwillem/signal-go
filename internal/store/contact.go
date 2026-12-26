@@ -226,7 +226,7 @@ func (s *Store) ForgetContact(id string) error {
 	} else if err != nil {
 		return err
 	}
-	for _, stmt := range []string{"DELETE FROM session WHERE address=?", "DELETE FROM identity WHERE address=?", "DELETE FROM recipient_device WHERE aci=?", "DELETE FROM sender_key WHERE sender_aci=?", "DELETE FROM sender_key_shared WHERE instr(address, ? || '.')=1", "DELETE FROM contact WHERE aci=?"} {
+	for _, stmt := range []string{"DELETE FROM send_log WHERE recipient=?", "DELETE FROM session WHERE address=?", "DELETE FROM identity WHERE address=?", "DELETE FROM recipient_device WHERE aci=?", "DELETE FROM sender_key WHERE sender_aci=?", "DELETE FROM sender_key_shared WHERE instr(address, ? || '.')=1", "DELETE FROM contact WHERE aci=?"} {
 		if _, err = tx.Exec(stmt, aci); err != nil {
 			return err
 		}

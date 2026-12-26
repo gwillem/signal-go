@@ -353,7 +353,7 @@ func newTestReceiver(t *testing.T, data receiverDataStore, crypto cryptoStore, d
 		sendRetryReceipt: func(ctx context.Context, senderACI string, senderDevice uint32, content []byte, msgType uint8, timestamp uint64) error {
 			return nil
 		},
-		handleRetryReceipt: func(ctx context.Context, requesterACI string, requesterDevice uint32) error { return nil },
+		handleRetryReceipt: func(context.Context, string, uint32, uint64, *libsignal.PublicKey) error { return nil },
 		getProfile:         func(ctx context.Context, aci string, profileKey []byte) (*profileResponse, error) { return nil, nil },
 		fetchGroupDetails:  func(ctx context.Context, group *store.Group) error { return nil },
 	}
@@ -394,7 +394,7 @@ func TestHandleEnvelopeDirect(t *testing.T) {
 	}
 }
 
-func TestHandleEnvelopeSkipsDeliveryReceipt(t *testing.T) {
+func TestHandleEnvelopeDeliveryReceipt(t *testing.T) {
 	bobStore, senderACI, _ := setupAliceAndBob(t)
 
 	senderDevice := uint32(1)
@@ -415,8 +415,8 @@ func TestHandleEnvelopeSkipsDeliveryReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if msg != nil {
-		t.Errorf("expected nil for delivery receipt, got %+v", msg)
+	if msg == nil || msg.Receipt == nil || len(msg.Receipt.Timestamp) != 1 || msg.Receipt.Timestamp[0] != timestamp {
+		t.Error("missing delivery receipt")
 	}
 }
 
@@ -645,11 +645,11 @@ func TestReceiveCiphertextMessage(t *testing.T) {
 func TestReceiveMultipleMessages(t *testing.T) {
 	bobStore, senderACI, encryptAsAlice := setupAliceAndBob(t)
 
-	// Send delivery receipt (skipped) then a real text message.
+	// Send delivery receipt then a real text message.
 	ct, _ := encryptAsAlice("actual text")
 
 	srv, _ := wsServer(t, func(ws *websocket.Conn, ctx context.Context) {
-		// Delivery receipt — skipped.
+		// Delivery receipt.
 		data := buildEnvelopeWSMessage(t, 1, senderACI, 1, proto.Envelope_SERVER_DELIVERY_RECEIPT, nil)
 		if err := ws.Write(ctx, websocket.MessageBinary, data); err != nil {
 			return
@@ -680,14 +680,16 @@ func TestReceiveMultipleMessages(t *testing.T) {
 			continue
 		}
 		received = append(received, msg)
-		cancel()
+		if len(received) == 2 {
+			cancel()
+		}
 	}
 
-	if len(received) != 1 {
-		t.Fatalf("expected 1 message, got %d", len(received))
+	if len(received) != 2 || received[0].Receipt == nil {
+		t.Fatalf("expected receipt and message, got %d", len(received))
 	}
-	if received[0].Body != "actual text" {
-		t.Errorf("body: got %q, want %q", received[0].Body, "actual text")
+	if received[1].Body != "actual text" {
+		t.Errorf("body: got %q, want %q", received[1].Body, "actual text")
 	}
 }
 
