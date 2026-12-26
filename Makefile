@@ -58,7 +58,8 @@ deps-linux-amd64: BUILD_ENV = $(MUSL_ENV) CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL
 
 deps-linux-arm64: TARGET := aarch64-unknown-linux-gnu
 ifeq ($(UNAME_S)-$(UNAME_M),Linux-x86_64)
-deps-linux-arm64: BUILD_ENV := CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+deps-linux-arm64: BUILD_ENV := CMAKE_TOOLCHAIN_FILE=$(CURDIR)/build/aarch64-linux-gnu.cmake \
+ CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
  CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++ \
  BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux_gnu=--sysroot=/usr/aarch64-linux-gnu
 endif

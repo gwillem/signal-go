@@ -39,3 +39,9 @@ GOTOOLCHAIN=go1.27.4 GOARCH=arm64 CGO_ENABLED=1 CC=aarch64-linux-gnu-gcc \
 Go 1.27.4 rejects embedded LLVM bitcode in CGO archives. Both build paths
 use llvm-objcopy to remove the redundant bitcode sections from the linked
 native objects. Set OBJCOPY to an explicit llvm-objcopy path if needed.
+
+The cross-build passes build/aarch64-linux-gnu.cmake to BoringSSL. Without
+it, CMake can silently select the host assembler and produce an archive
+with mixed architectures. If an old build fails with ELF machine 62, run
+`(cd build/libsignal && cargo clean --target aarch64-unknown-linux-gnu --release -p boring-sys)`
+and rebuild.

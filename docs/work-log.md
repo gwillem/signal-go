@@ -50,3 +50,8 @@
 
 - Followed Android UsernameApi and RateLimitChallengeApi and the libsignal chat request definitions. Added username and share-link lookup through libsignal, send and getUserStatus flags, and submitRateLimitChallenge. Lookup requests omit account credentials and redact lookup paths in verbose output.
 - Verified request bodies, credentials, malformed input and log redaction with a local server. Native make test passed.
+
+## 2026-12-26 · ARM64 validation
+
+- The first ARM build included x86 BoringSSL objects. Pinned CMake's C, C++ and assembly compilers for Linux cross-builds and rebuilt boring-sys.
+- The full Linux ARM64 suite passed under qemu-aarch64 with Go 1.27.5. This covers the cross-build and CGO linkage. Darwin still needs a macOS runner.
