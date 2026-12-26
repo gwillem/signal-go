@@ -887,3 +887,5 @@ func (m *mockDataStore) SetMasterKey(key []byte) error { m.account.MasterKey = k
 func (m *mockDataStore) BlockList() (store.BlockList, error)           { return m.blocked, nil }
 func (m *mockDataStore) SaveBlockList(list store.BlockList) error      { m.blocked = list; return nil }
 func (m *mockDataStore) UpdateConfiguration(store.Configuration) error { return nil }
+
+func (m *mockDataStore) SaveStickerPack(store.StickerPack) error { return nil }

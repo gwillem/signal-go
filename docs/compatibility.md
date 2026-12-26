@@ -32,7 +32,8 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | jsonRpc, daemon | Named parameters, batches, notifications, startLink and finishLink, receive subscriptions, Unix, TCP, HTTP and SSE. Error mapping and event fields are partial. |
 | startChangeNumber, finishChangeNumber, setPin, removePin, addDevice | Missing. |
 | joinGroup, updateGroup, quitGroup, terminateGroup | Missing. |
-| sendStory, getAvatar, uploadStickerPack, listStickerPacks, addStickerPack, getSticker | Missing. |
+| listStickerPacks, addStickerPack, getSticker | Authenticated manifest and sticker downloads, install and remove sync, and send --sticker. Pack links contain the decryption key. |
+| sendStory, getAvatar, uploadStickerPack | Missing. |
 
 ## Automation
 

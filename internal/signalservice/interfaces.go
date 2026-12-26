@@ -29,6 +29,7 @@ type wsConn interface {
 // receiverDataStore is the data store interface needed by Receiver.
 type receiverDataStore interface {
 	SetMasterKey([]byte) error
+	SaveStickerPack(store.StickerPack) error
 	BlockList() (store.BlockList, error)
 	SaveBlockList(store.BlockList) error
 	UpdateConfiguration(store.Configuration) error

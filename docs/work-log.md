@@ -114,3 +114,8 @@
 
 - Added local GitHub Actions automation to libsignal-bin. It resolves stable tags and annotated commits, suppresses duplicate scheduled proposals, builds and tests the Go consumer on all three runners, and proposes a lock change. Failed checks lead to a draft with the exact source revisions and workflow logs. Publication remains manual.
 - The live read-only check returned v0.110.0 with the matching commit and no update. Unit tests, actionlint, workflow shell parsing and a dry run of the schedule, duplicate and draft branches using mocked Git and GitHub writes passed. No remote writes were made.
+
+## 2026-12-26 · Sticker packs
+
+- Checked Android StickerResources, StickerTables, PushServiceSocket, AttachmentCipherInputStream and SyncMessageProcessor. Added sticker pack link parsing, authenticated manifest and sticker retrieval with a 1 MiB cap, local pack metadata, install and removal sync, and sending installed stickers.
+- Added addStickerPack, listStickerPacks and getSticker. Local manifest, malformed key and sync persistence tests passed. No live pack upload or installation was performed.

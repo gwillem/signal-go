@@ -40,6 +40,12 @@ var (
 )
 
 const schema = `
+CREATE TABLE IF NOT EXISTS sticker_pack (
+ id BLOB PRIMARY KEY,
+ pack_key BLOB NOT NULL,
+ manifest BLOB,
+ installed INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS account (
 	key TEXT PRIMARY KEY,
 	value BLOB

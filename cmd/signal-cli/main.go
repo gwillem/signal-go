@@ -170,7 +170,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 			if p.has("message") && p.yes("message-from-stdin") {
 				return fail(errors.New("specify only one message source"))
 			}
-			if p.yes("message-from-stdin") || (!p.has("message") && !p.has("attachment")) {
+			if p.yes("message-from-stdin") || (!p.has("message") && !p.has("attachment") && !p.has("sticker") && !p.has("quote-timestamp")) {
 				b, e := io.ReadAll(io.LimitReader(in, 1<<20+1))
 				if e != nil {
 					return fail(e)
@@ -345,6 +345,8 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 			return result{}, errors.New("specify only one verification code")
 		}
 		return empty(), c.TrustIdentity(p.get("recipient"), p.get("verified-safety-number")+p.get("verified-fingerprint"), p.yes("trust-all-known-keys"))
+	case "addStickerPack", "listStickerPacks", "getSticker":
+		return stickers(ctx, c, cmd, p)
 	case "getAttachment":
 		return acc.getAttachment(p)
 	case "listDevices":

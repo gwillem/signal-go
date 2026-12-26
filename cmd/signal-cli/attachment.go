@@ -69,6 +69,11 @@ func attach(ctx context.Context, c *client.Client, msg *proto.Content, p options
 	if msg.EditMessage != nil {
 		dm = msg.EditMessage.DataMessage
 	}
+	if p.has("sticker") {
+		if err := attachSticker(ctx, c, dm, p.get("sticker")); err != nil {
+			return err
+		}
+	}
 	for _, value := range p["attachment"] {
 		data, name, kind, err := attachmentInput(value)
 		if err != nil {
@@ -137,6 +142,5 @@ func (acc *account) getAttachment(p options) (result, error) {
 	if err != nil {
 		return result{}, err
 	}
-	b := base64.StdEncoding.EncodeToString(data)
-	return result{object{"data": b}, b + "\n"}, nil
+	return binaryResult(data), nil
 }

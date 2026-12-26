@@ -15,6 +15,7 @@ const receiveOpts = "ignore-attachments? ignore-stories? ignore-avatars? ignore-
 const globals = "account:a data-dir:d config:c output:o verbose:v? log-file service-environment trust-new-identities version? help:h?"
 
 var commands = map[string]string{
+	"addStickerPack": "uri+", "getSticker": "pack-id sticker-id", "listStickerPacks": "",
 	"unregister":                 "delete-account?",
 	"deleteLocalAccountData":     "ignore-registered?",
 	"removeDevice":               "device-id:d",
@@ -41,7 +42,7 @@ var commands = map[string]string{
 	"submitRateLimitChallenge":   "challenge captcha",
 	"sendSyncRequest":            "",
 	"sendContacts":               "",
-	"send":                       targets + " username:u+ attachment:a+ view-once? message:m message-from-stdin? mention+ text-style+ quote-mention+ quote-text-style+ timestamp edit-timestamp no-urgent? quote-timestamp quote-author quote-message preview-url preview-title preview-description",
+	"send":                       targets + " username:u+ attachment:a+ sticker view-once? message:m message-from-stdin? mention+ text-style+ quote-mention+ quote-text-style+ timestamp edit-timestamp no-urgent? quote-timestamp quote-author quote-message preview-url preview-title preview-description",
 	"sendReaction":               targets + " emoji:e target-author:a target-timestamp:t remove:r?",
 	"sendTyping":                 "group-id:g stop:s?",
 	"sendReceipt":                "target-timestamp:t+ type",

@@ -43,6 +43,9 @@ func envelope(c *client.Client, m client.Message) object {
 		if m.GroupID != "" {
 			data["groupInfo"] = object{"groupId": groupBase64(m.GroupID), "groupName": m.GroupName, "type": "DELIVER"}
 		}
+		if sticker := dm.GetSticker(); sticker != nil {
+			data["sticker"] = object{"packId": hex.EncodeToString(sticker.PackId), "stickerId": sticker.GetStickerId()}
+		}
 		if r := dm.GetReaction(); r != nil {
 			aci := uuidString(r.TargetAuthorAciBinary, r.GetTargetAuthorAci())
 			data["reaction"] = object{"emoji": r.GetEmoji(), "targetAuthor": identifier(c.LookupNumber(aci), aci), "targetSentTimestamp": r.GetTargetSentTimestamp(), "isRemove": r.GetRemove()}

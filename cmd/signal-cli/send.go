@@ -43,7 +43,7 @@ func makeContent(cmd string, p options, resolve func(string) (string, error)) (*
 	}
 	switch cmd {
 	case "send":
-		if p.get("message") == "" && !p.has("attachment") {
+		if p.get("message") == "" && !p.has("attachment") && !p.has("sticker") && !p.has("quote-timestamp") {
 			return nil, errors.New("message required")
 		}
 		if p.has("message") {

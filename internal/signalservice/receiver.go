@@ -375,6 +375,17 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 			}
 		}
 
+		for _, op := range sm.StickerPackOperation {
+			if op.Type == nil || len(op.PackId) != 16 || len(op.PackKey) != 32 {
+				continue
+			}
+			switch op.GetType() {
+			case proto.SyncMessage_StickerPackOperation_INSTALL, proto.SyncMessage_StickerPackOperation_REMOVE:
+				if err := r.dataStore.SaveStickerPack(store.StickerPack{ID: op.PackId, Key: op.PackKey, Installed: op.GetType() == proto.SyncMessage_StickerPackOperation_INSTALL}); err != nil {
+					return nil, err
+				}
+			}
+		}
 		if cfg := sm.GetConfiguration(); cfg != nil {
 			return nil, r.dataStore.UpdateConfiguration(store.Configuration{ReadReceipts: cfg.ReadReceipts, TypingIndicators: cfg.TypingIndicators, UnidentifiedDeliveryIndicators: cfg.UnidentifiedDeliveryIndicators, LinkPreviews: cfg.LinkPreviews})
 		}
