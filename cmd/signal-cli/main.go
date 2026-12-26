@@ -275,6 +275,10 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 	}
 	c := acc.Client
 	switch cmd {
+	case "setPin":
+		return empty(), c.SetPIN(ctx, p.get("recipient"))
+	case "removePin":
+		return empty(), c.RemovePIN(ctx)
 	case "addDevice":
 		return empty(), c.AddDevice(ctx, p.get("uri"))
 	case "updateDevice", "removeDevice":

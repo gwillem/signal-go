@@ -1,0 +1,47 @@
+package signalcrypto
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
+)
+
+// NormalizePIN follows Signal-Android PinHashUtil.normalizeToString.
+// Translate decimal digits only when the entire trimmed PIN is numeric.
+func NormalizePIN(pin string) []byte {
+	pin = strings.TrimSpace(pin)
+	if strings.IndexFunc(pin, func(r rune) bool { return !unicode.IsDigit(r) }) == -1 {
+		pin = strings.Map(func(r rune) rune {
+			start := r
+			for unicode.IsDigit(start - 1) {
+				start--
+			}
+			return '0' + (r-start)%10
+		}, pin)
+	}
+	return norm.NFKD.Bytes([]byte(pin))
+}
+
+// WrapSVRKey implements the fixed-length HmacSIV.encrypt format used by
+// Signal-Android for the 32-byte master key in backup and expose requests.
+func WrapSVRKey(encryption, master [32]byte) []byte {
+	mac := func(key, data []byte) []byte {
+		h := hmac.New(sha256.New, key)
+		h.Write(data)
+		return h.Sum(nil)
+	}
+	auth := mac(encryption[:], []byte("auth"))
+	defer clear(auth)
+	enc := mac(encryption[:], []byte("enc"))
+	defer clear(enc)
+	out := make([]byte, 48)
+	copy(out[:16], mac(auth, master[:]))
+	mask := mac(enc, out[:16])
+	defer clear(mask)
+	subtle.XORBytes(out[16:], mask, master[:])
+	return out
+}

@@ -76,6 +76,10 @@ func rpcOptions(method string, params object) (options, error) {
 	}
 	defs["recipient"] = option{"recipient", '+'}
 	defs["recipients"] = defs["recipient"]
+	if method == "setPin" {
+		defs["registrationLockPin"] = option{"recipient", '='}
+		defs["pin"] = defs["registrationLockPin"]
+	}
 	if method == "uploadStickerPack" {
 		defs["path"] = option{"recipient", '='}
 	}

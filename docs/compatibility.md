@@ -30,7 +30,8 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | sendMessageRequestResponse, sendPaymentNotification | Sync responses and payment receipt payloads. |
 | receive, getAttachment | Message envelopes and local attachment cache. The complete event and plain-text formats differ from Java. |
 | jsonRpc, daemon | Named parameters, batches, notifications, startLink and finishLink, receive subscriptions, Unix, TCP, HTTP and SSE. Error mapping and event fields are partial. |
-| startChangeNumber, finishChangeNumber, setPin, removePin | Missing. |
+| startChangeNumber, finishChangeNumber | Missing. |
+| setPin, removePin | Primary-only SVR2 backup, expose and delete with libsignal attestation and registration lock. Tested offline only. PIN recovery is separate and incomplete. |
 | joinGroup, updateGroup, quitGroup, terminateGroup | Group creation and editing, membership, permissions, link joins, leaving and termination. Pending invitation acceptance, conflict handling and storage-service writes incomplete. |
 | listStickerPacks, addStickerPack, getSticker | Authenticated manifest and sticker downloads, install and remove sync, and send --sticker. Pack links contain the decryption key. |
 | sendStory | Group files and personal stories. Personal recipients require matching local and synced address book records and exclude hidden and blocked contacts. Only group delivery tested live. |

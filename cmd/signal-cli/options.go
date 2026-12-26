@@ -26,6 +26,8 @@ var commands = map[string]string{
 	"terminateGroup":             "group-id:g",
 	"unregister":                 "delete-account?",
 	"deleteLocalAccountData":     "ignore-registered?",
+	"setPin":                     "",
+	"removePin":                  "",
 	"addDevice":                  "uri",
 	"removeDevice":               "device-id:d",
 	"updateDevice":               "device-id:d device-name:n",
@@ -197,7 +199,7 @@ func parse(args []string) (options, string, options, error) {
 func validateArgs(cmd string, p options) error {
 	n := len(p["recipient"])
 	switch cmd {
-	case "uploadStickerPack", "trust", "verify", "updateContact", "removeContact", "sendReceipt",
+	case "setPin", "uploadStickerPack", "trust", "verify", "updateContact", "removeContact", "sendReceipt",
 		"sendPaymentNotification":
 		if n != 1 {
 			return fmt.Errorf("%s needs exactly one argument", cmd)

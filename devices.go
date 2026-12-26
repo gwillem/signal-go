@@ -118,3 +118,21 @@ func (c *Client) AddDevice(ctx context.Context, uri string) error {
 	}
 	return c.service.AddDevice(ctx, uri)
 }
+
+// SetPIN saves a recovery backup and enables registration lock on a primary.
+func (c *Client) SetPIN(ctx context.Context, pin string) error { return c.changePIN(ctx, pin, false) }
+
+// RemovePIN removes recovery data and clears registration lock.
+func (c *Client) RemovePIN(ctx context.Context) error { return c.changePIN(ctx, "", true) }
+
+func (c *Client) changePIN(ctx context.Context, pin string, remove bool) error {
+	if c.service == nil || c.deviceID != 1 {
+		return errors.New("registration PIN requires a primary account")
+	}
+	if err := c.ensureCDSI(); err != nil {
+		return err
+	}
+	return c.service.ChangePIN(ctx, pin, remove, func(key []byte) error {
+		return libsignal.RegistrationLock(ctx, c.asyncCtx, c.connMgr, c.aci, c.password, key, remove)
+	})
+}

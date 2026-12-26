@@ -155,3 +155,8 @@
 
 - Added ZIP and confined directory input, encrypted sticker and manifest uploads, install sync and the share URL. Checked Android sticker decryption, the libsignal gRPC forms API, Swift ownership rules and signal-cli StickerUtils. The FFI callback copies and frees owned form fields and the outer allocation.
 - Retrieved two signed upload forms and a pack ID on the live service without publishing files. Local multipart tests decrypted both uploaded files and checked the manifest and cover. Native tests and archive traversal checks passed.
+
+## 2026-12-26 · Registration PIN management
+
+- Matched Android SecureValueRecoveryV2, PinHashUtil, PinString, HmacSIV, Svr2Socket and AccountApi. Added setPin and removePin for primary accounts. The implementation uses libsignal for PIN key derivation, attestation, protected transport and account lock operations. Both production measurements match the current libsignal environment and Java LiveConfig.
+- Native tests with vet passed. Covered numeric and Unicode normalization, mock backup, expose and deletion, failed backup ordering, rejection of invalid attestation and linked-device restrictions. No live PIN or registration lock changes. Recovery of a previous account during registration remains separate.
