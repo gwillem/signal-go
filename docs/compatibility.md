@@ -23,7 +23,7 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | listContacts, updateContact, removeContact, block, unblock | Contact names, local removal and synchronized blocking. Extended profile and nickname fields incomplete. |
 | sendContacts, sendSyncRequest | Binary contact records without avatars. Requests contacts, block lists, settings and keys. Group discovery uses storage. |
 | updateProfile, getAvatar | Names, about text, emoji, avatar upload and removal. Retrieve profile, contact and group avatars. Payment address editing missing. |
-| listGroups | Local records. Detailed queries refresh membership, admins, description and expiry. Pending members and permissions incomplete. |
+| listGroups | Local records. Detailed queries refresh membership, admins, description and expiry. Includes pending and banned members, permissions, labels and active invite links. |
 | send | Direct, group, note to self, attachments, view once, editing, quoting, mentions, formatting and link preview text. Advanced media options incomplete. |
 | sendTyping, sendReceipt, sendReaction, remoteDelete | Structured messages. |
 | sendPollCreate, sendPollVote, sendPollTerminate, sendPinMessage, sendUnpinMessage, sendAdminDelete | Structured data messages. Server permission checks and every recipient combination have not been tested live. |
@@ -31,7 +31,7 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | receive, getAttachment | Message envelopes and local attachment cache. The complete event and plain-text formats differ from Java. |
 | jsonRpc, daemon | Named parameters, batches, notifications, startLink and finishLink, receive subscriptions, Unix, TCP, HTTP and SSE. Error mapping and event fields are partial. |
 | startChangeNumber, finishChangeNumber, setPin, removePin, addDevice | Missing. |
-| joinGroup, updateGroup, quitGroup, terminateGroup | Missing. |
+| joinGroup, updateGroup, quitGroup, terminateGroup | Group creation and editing, membership, permissions, link joins, leaving and termination. Pending invitation acceptance, conflict handling and storage-service writes incomplete. |
 | listStickerPacks, addStickerPack, getSticker | Authenticated manifest and sticker downloads, install and remove sync, and send --sticker. Pack links contain the decryption key. |
 | sendStory, uploadStickerPack | Missing. |
 

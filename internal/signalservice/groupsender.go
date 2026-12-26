@@ -73,6 +73,9 @@ func (gs *GroupSender) sendGroupContent(ctx context.Context, groupID string, con
 			return fmt.Errorf("save group: %w", err)
 		}
 	}
+	if group.Terminated {
+		return fmt.Errorf("group is terminated")
+	}
 	if len(group.MemberACIs) == 0 {
 		return fmt.Errorf("group has no members")
 	}

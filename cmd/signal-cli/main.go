@@ -358,6 +358,8 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 			rows = append(rows, object{"id": d.ID, "name": nullable(d.Name), "createdTimestamp": d.Created, "lastSeenTimestamp": d.LastSeen})
 			fmt.Fprintf(&text, "Device %d: %s\n", d.ID, d.Name)
 		}
+	case "joinGroup", "updateGroup", "quitGroup", "terminateGroup":
+		return manageGroup(ctx, c, cmd, p)
 	case "listGroups":
 		for _, v := range p["group-id"] {
 			if _, err := groupHex(v); err != nil {
@@ -383,17 +385,7 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 				if err != nil {
 					return result{}, err
 				}
-				members, admins := []object{}, []object{}
-				for _, id := range g.MemberACIs {
-					number := nullable(c.LookupNumber(id))
-					admin := slices.Contains(g.AdminACIs, id)
-					members = append(members, object{"number": number, "uuid": id, "isAdmin": admin})
-					if admin {
-						admins = append(admins, object{"number": number, "uuid": id})
-					}
-				}
-				row["members"], row["admins"], row["isMember"] = members, admins, slices.Contains(g.MemberACIs, c.ACI())
-				row["name"], row["description"], row["messageExpirationTime"] = g.Name, g.Description, g.Expiration
+				describeGroup(c, g, row)
 			}
 			rows = append(rows, row)
 			fmt.Fprintf(&text, "Id: %s Name: %s\n", gid, g.Name)

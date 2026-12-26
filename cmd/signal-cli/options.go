@@ -15,8 +15,14 @@ const receiveOpts = "ignore-attachments? ignore-stories? ignore-avatars? ignore-
 const globals = "account:a data-dir:d config:c output:o verbose:v? log-file service-environment trust-new-identities version? help:h?"
 
 var commands = map[string]string{
-	"getAvatar":      "contact:c profile:p group-id:g",
-	"addStickerPack": "uri+", "getSticker": "pack-id sticker-id", "listStickerPacks": "",
+	"getAvatar":                  "contact:c profile:p group-id:g",
+	"addStickerPack":             "uri+",
+	"getSticker":                 "pack-id sticker-id",
+	"listStickerPacks":           "",
+	"joinGroup":                  "uri",
+	"updateGroup":                "group-id:g name:n description:d avatar:a member:m+ remove-member:r+ admin+ remove-admin+ ban+ unban+ reset-link? link set-permission-add-member set-permission-edit-details set-permission-send-messages expiration:e member-label-emoji member-label",
+	"quitGroup":                  "group-id:g admin+ delete?",
+	"terminateGroup":             "group-id:g",
 	"unregister":                 "delete-account?",
 	"deleteLocalAccountData":     "ignore-registered?",
 	"removeDevice":               "device-id:d",

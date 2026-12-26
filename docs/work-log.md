@@ -134,3 +134,9 @@
 ## 2026-12-26 · Pure Go feasibility
 
 - Compiled GoCodeAlone/libsignal-go package exports for all three targets with CGO disabled. Recorded [coverage and blockers](pure-go.md). The full CLI still requires libsignal for zkgroup and networking. No backend or dependency change.
+
+## 2026-12-26 · Groups V2 management
+
+- Added create, modify, join, leave and terminate via CLI and RPC. Checked Android GroupsV2Operations and PushServiceSocket, and signal-cli GroupHelper. Group delivery uses the union of former and current recipients, one timestamp and one sent transcript. Detailed listing includes roles, pending membership, permissions, labels and the invite link. Refresh checks an actual forbidden status before deleting a stale record.
+- Passed native tests with vet, including invite validation, attribute encryption, access rules, admin safeguards and recipient selection. Changed the original test group's description from Go and verified it on the peer.
+- Created a separate temporary group from Go, joined via JSON-RPC on the second account, reset and disabled the link, confirmed the peer could leave and verified only the creator remained. Terminated that temporary group and confirmed its server state. No test accounts were unregistered.

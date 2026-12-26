@@ -7,19 +7,24 @@ import (
 
 // Group represents a Signal group stored locally.
 type Group struct {
-	AvatarURL            string
-	AdminACIs            []string
-	Description          string
-	Expiration           uint32
-	GroupID              string    // hex-encoded GroupIdentifier (32 bytes)
-	MasterKey            []byte    // 32-byte master key
-	Name                 string    // cached group name (may be empty)
-	Revision             int       // last known revision
-	MemberACIs           []string  // cached member ACIs (may be empty, not persisted)
-	UpdatedAt            time.Time // when this record was last updated
-	EndorsementsResponse []byte    // raw GroupSendEndorsementsResponse from server
-	EndorsementsExpiry   time.Time // when endorsements expire
-	DistributionID       string    // UUID for sender key distribution (random, per-group)
+	PendingMembers, RequestingMembers, BannedMembers                  []string
+	PermissionAddMember, PermissionEditDetails, PermissionSendMessage string
+	InviteLink                                                        string
+	Terminated                                                        bool
+	Labels                                                            map[string][2]string
+	AvatarURL                                                         string
+	AdminACIs                                                         []string
+	Description                                                       string
+	Expiration                                                        uint32
+	GroupID                                                           string    // hex-encoded GroupIdentifier (32 bytes)
+	MasterKey                                                         []byte    // 32-byte master key
+	Name                                                              string    // cached group name (may be empty)
+	Revision                                                          int       // last known revision
+	MemberACIs                                                        []string  // cached member ACIs (may be empty, not persisted)
+	UpdatedAt                                                         time.Time // when this record was last updated
+	EndorsementsResponse                                              []byte    // raw GroupSendEndorsementsResponse from server
+	EndorsementsExpiry                                                time.Time // when endorsements expire
+	DistributionID                                                    string    // UUID for sender key distribution (random, per-group)
 }
 
 // SaveGroup stores or updates a group record.
