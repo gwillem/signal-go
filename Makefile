@@ -15,30 +15,33 @@ ifeq ($(UNAME_S),Darwin)
   endif
 endif
 ifeq ($(UNAME_S),Linux)
+  ifeq ($(UNAME_M),aarch64)
+    NATIVE_PLATFORM := linux-arm64
+  endif
   ifeq ($(UNAME_M),x86_64)
     NATIVE_PLATFORM := linux-amd64
     NATIVE_TARGET   := x86_64-unknown-linux-musl
   endif
 endif
 
-.PHONY: header deps deps-all deps-download deps-darwin-arm64 deps-linux-amd64 test clean proto
+.PHONY: header deps deps-all deps-download deps-darwin-arm64 deps-linux-amd64 deps-linux-arm64 test clean proto
 
 deps: $(LIBSIGNAL_SRC)/rust/bridge/ffi/Cargo.toml
 	$(MAKE) deps-$(NATIVE_PLATFORM)
 
 deps-download:
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
-	for asset in libsignal_ffi-darwin-arm64.a libsignal_ffi-linux-amd64.a libsignal-ffi.h SHA256SUMS; do \
+	for asset in libsignal_ffi-darwin-arm64.a libsignal_ffi-linux-amd64.a libsignal_ffi-linux-arm64.a libsignal-ffi.h SHA256SUMS; do \
 		curl -fsSL "$(LIBSIGNAL_BIN_URL)/$$asset" -o "$$tmp/$$asset"; \
 	done; \
 	(cd "$$tmp" && shasum -a 256 -c SHA256SUMS); \
-	for platform in darwin-arm64 linux-amd64; do \
+	for platform in darwin-arm64 linux-amd64 linux-arm64; do \
 		mkdir -p "$(LIB_DIR)/$$platform"; \
 		cp "$$tmp/libsignal_ffi-$$platform.a" "$(LIB_DIR)/$$platform/libsignal_ffi.a"; \
 	done; \
 	cp "$$tmp/libsignal-ffi.h" "$(HEADER)"
 
-deps-all: deps-darwin-arm64 deps-linux-amd64
+deps-all: deps-darwin-arm64 deps-linux-amd64 deps-linux-arm64
 
 ifeq ($(UNAME_S),Darwin)
   MUSL_ENV = CMAKE_TOOLCHAIN_FILE=$(CURDIR)/build/x86_64-linux-musl.cmake \
@@ -52,7 +55,14 @@ deps-darwin-arm64: BUILD_ENV := MACOSX_DEPLOYMENT_TARGET=14.0
 deps-linux-amd64: TARGET := x86_64-unknown-linux-musl
 deps-linux-amd64: BUILD_ENV = $(MUSL_ENV) CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=x86_64-linux-musl-gcc
 
-deps-linux-amd64 deps-darwin-arm64: header
+deps-linux-arm64: TARGET := aarch64-unknown-linux-gnu
+ifeq ($(UNAME_S)-$(UNAME_M),Linux-x86_64)
+deps-linux-arm64: BUILD_ENV := CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+ CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++ \
+ BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux_gnu=--sysroot=/usr/aarch64-linux-gnu
+endif
+
+deps-linux-arm64 deps-linux-amd64 deps-darwin-arm64: header
 	cd $(LIBSIGNAL_SRC) && $(BUILD_ENV) cargo build --locked --release \
 		--target $(TARGET) --manifest-path rust/bridge/ffi/Cargo.toml
 	mkdir -p $(LIB_DIR)/$(@:deps-%=%)
@@ -73,4 +83,4 @@ test:
 	go test $(TEST_FLAGS) ./... -timeout 60s
 
 clean:
-	rm -rf $(LIB_DIR)/darwin-arm64 $(LIB_DIR)/linux-amd64 $(HEADER)
+	rm -rf $(LIB_DIR)/darwin-arm64 $(LIB_DIR)/linux-amd64 $(LIB_DIR)/linux-arm64 $(HEADER)

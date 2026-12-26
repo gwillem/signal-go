@@ -29,3 +29,8 @@
 - Checked Signal-Android SignalServiceMessageSender and SignalService.proto for control messages, data messages, edits, self transcripts and admin deletes. Extended the local schema and regenerated its Go binding.
 - Fixed a second timestamp in the group sealed sender v1 fallback and removed its registration ID zero fallback. Reused the ordinary sender retry paths for structured content and preserved edit transcripts.
 - Added ReceiveEvents alongside text-only Receive. Removed message body previews from diagnostic logs. Added timestamp and transcript regression tests. `make test` passed.
+
+## 2026-12-26 · Platform scope
+
+- Confirmed Go 1.27.4 and Linux amd64, Linux arm64 and Darwin arm64. Installed the exact Go toolchain and started a cross-build using the GNU Linux ARM64 target. Linux amd64 remains musl.
+- Added Linux ARM64 CGO flags, build target and download handling. The sibling workflow now builds on a native ARM64 runner and compares all three headers. actionlint passed for libsignal-bin 9c2ad3a.

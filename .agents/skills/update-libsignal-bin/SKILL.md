@@ -51,6 +51,6 @@ step before retrying. Stop publication on any mismatch, failed test, existing
 release, or missing permission. Never overwrite an existing release.
 
 With publication authorized, run the publish dispatch on the tested main
-commit and monitor that specific run. Verify the release tag and all four
+commit and monitor that specific run. Verify the release tag and all five
 assets. Run `make deps-download` and repeat `make test TEST_FLAGS=-count=1`
 against the published artifacts. Record the release URL and tested platforms.

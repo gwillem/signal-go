@@ -1,6 +1,6 @@
 # Building
 
-Use Go 1.25.5+ with CGO, a C/C++ toolchain, CMake, Git, protobuf
+Use Go 1.27.4 with CGO, a C/C++ toolchain, CMake, Git, protobuf
 compiler and headers, Clang and rustup. The submodule pins the Rust compiler
 and supplies the generated C header. Run the following from the repo root.
 
@@ -19,7 +19,19 @@ Rust target and run `make deps-linux-amd64`. Native Linux uses musl-gcc and
 g++. The macOS deployment target is 14.0.
 
 After the matching release is published, `make deps-download` downloads
-both archives and the C header and checks SHA256SUMS before installing.
+all three archives and the C header and checks SHA256SUMS before installing.
 The checksum file is from the same release and checks transfer integrity.
 Use the source build for unpublished versions. Use `make test TEST_FLAGS=-race`
 for race detection.
+
+## Linux ARM64
+
+The native target is `aarch64-unknown-linux-gnu` (glibc). Use the same
+prerequisites as Linux amd64 with that Rust target. From Linux amd64,
+install `gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user` and run
+
+```sh
+make deps-linux-arm64
+GOTOOLCHAIN=go1.27.4 GOARCH=arm64 CGO_ENABLED=1 CC=aarch64-linux-gnu-gcc \
+  make test TEST_FLAGS='-exec "qemu-aarch64 -L /usr/aarch64-linux-gnu"'
+```
