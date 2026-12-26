@@ -52,6 +52,7 @@ type account struct {
 	deleted   bool
 }
 type app struct {
+	proxy          client.Option
 	ignoreAvatars  bool
 	receiveStories bool
 	dir, id, trust string
@@ -60,8 +61,16 @@ type app struct {
 	accounts       map[string]*account
 }
 
+func (a *app) clientOptions() []client.Option {
+	opts := []client.Option{client.WithDataDir(a.dir), client.WithReceiveStories(a.receiveStories), client.WithIgnoreAvatars(a.ignoreAvatars), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust)}
+	if a.proxy != nil {
+		opts = append(opts, a.proxy)
+	}
+	return opts
+}
+
 func (a *app) newClient(extra ...client.Option) *client.Client {
-	return client.NewClient(append([]client.Option{client.WithDataDir(a.dir), client.WithReceiveStories(a.receiveStories), client.WithIgnoreAvatars(a.ignoreAvatars), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust)}, extra...)...)
+	return client.NewClient(append(a.clientOptions(), extra...)...)
 }
 
 func (a *app) open(id string) (*account, error) {
@@ -79,7 +88,7 @@ func (a *app) open(id string) (*account, error) {
 		c = a.newClient()
 		err = c.Load()
 	} else {
-		c, err = client.Open(id, client.WithDataDir(a.dir), client.WithReceiveStories(a.receiveStories), client.WithIgnoreAvatars(a.ignoreAvatars), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust))
+		c, err = client.Open(id, a.clientOptions()...)
 	}
 	if err != nil {
 		return nil, err
@@ -138,6 +147,12 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return fail(errors.New("invalid trust policy"))
 	}
 	a := &app{ignoreAvatars: p.yes("ignore-avatars"), receiveStories: !p.yes("ignore-stories"), trust: g.get("trust-new-identities"), dir: g.get("data-dir"), id: g.get("account")}
+	if g.has("tls-proxy") {
+		a.proxy, err = client.WithTLSProxy(g.get("tls-proxy"))
+		if err != nil {
+			return fail(err)
+		}
+	}
 	if a.dir == "" {
 		a.dir = g.get("config")
 	}
@@ -154,6 +169,9 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		}
 		defer f.Close()
 		a.logger = log.New(f, "", log.LstdFlags)
+	}
+	if g.yes("scrub-log") && a.logger != nil {
+		a.logger.SetOutput(scrubWriter{a.logger.Writer()})
 	}
 	defer a.close()
 	switch cmd {

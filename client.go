@@ -9,11 +9,12 @@ import (
 	"fmt"
 	"iter"
 	"log"
-
+	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gwillem/signal-go/internal/libsignal"
@@ -45,6 +46,8 @@ type Client struct {
 	apiURL            string
 	wsURL             string
 	tlsConfig         *tls.Config
+	httpTransport     *http.Transport
+	tlsProxy          *tlsProxy
 	dbPath            string
 	dataDir           string
 	deviceName        string
@@ -78,7 +81,7 @@ func (c *Client) initService() {
 		ReceiveStories: c.receiveStories, IgnoreAvatars: c.ignoreAvatars,
 		APIURL:        c.apiURL,
 		WSURL:         c.wsURL,
-		TLSConfig:     c.tlsConfig,
+		HTTPTransport: c.httpTransport,
 		Store:         c.store,
 		Auth:          c.auth(),
 		LocalACI:      c.aci,
@@ -209,6 +212,10 @@ func NewClient(opts ...Option) *Client {
 	for _, o := range opts {
 		o(c)
 	}
+	c.httpTransport = &http.Transport{TLSClientConfig: c.tlsConfig, IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 15 * time.Second}
+	if c.tlsProxy != nil {
+		c.httpTransport.DialContext = c.tlsProxy.dial
+	}
 	return c
 }
 
@@ -251,7 +258,7 @@ func (c *Client) Link(ctx context.Context, onQR func(uri string)) error {
 // to supply it in a second request before this device is registered.
 func (c *Client) LinkWithName(ctx context.Context, onQR func(string), name func() (string, error)) error {
 	cb := &linkCallbacks{onQR: onQR}
-	result, err := signalservice.RunProvisioning(ctx, c.provisioningURL, cb, c.tlsConfig)
+	result, err := signalservice.RunProvisioning(ctx, c.provisioningURL, cb, c.httpTransport)
 	if err != nil {
 		return fmt.Errorf("client: provisioning: %w", err)
 	}
@@ -271,7 +278,7 @@ func (c *Client) LinkWithName(ctx context.Context, onQR func(string), name func(
 	if label == "" {
 		label = c.deviceName
 	}
-	reg, err := signalservice.RegisterLinkedDevice(ctx, c.apiURL, result.Data, label, c.tlsConfig)
+	reg, err := signalservice.RegisterLinkedDevice(ctx, c.apiURL, result.Data, label, c.httpTransport)
 	if err != nil {
 		return fmt.Errorf("client: register device: %w", err)
 	}
@@ -324,7 +331,7 @@ func (c *Client) Register(
 	getCode func() (string, error),
 	getCaptcha func() (string, error),
 ) error {
-	reg, err := signalservice.RegisterPrimary(ctx, c.apiURL, number, transport, getCode, getCaptcha, c.tlsConfig, c.logger)
+	reg, err := signalservice.RegisterPrimary(ctx, c.apiURL, number, transport, getCode, getCaptcha, c.httpTransport, c.logger)
 	if err != nil {
 		return fmt.Errorf("client: register: %w", err)
 	}
@@ -346,7 +353,7 @@ func (c *Client) RequestRegistration(ctx context.Context, number string, voice b
 			return "", fmt.Errorf("captcha required, use --captcha")
 		}
 		return strings.TrimPrefix(captcha, "signalcaptcha://"), nil
-	}, c.tlsConfig, c.logger)
+	}, c.httpTransport, c.logger)
 }
 
 // VerifyRegistration completes a pending registration and stores credentials.
@@ -398,7 +405,7 @@ func (c *Client) finishRegistration(ctx context.Context, o signalservice.Registr
 		}
 		c.dbPath = info.path
 	}
-	reg, err := signalservice.FinishRegistration(ctx, c.apiURL, o, c.tlsConfig, c.logger)
+	reg, err := signalservice.FinishRegistration(ctx, c.apiURL, o, c.httpTransport, c.logger)
 	if err != nil {
 		return err
 	}
@@ -558,6 +565,9 @@ func (c *Client) Load() (loadErr error) {
 
 // Close closes the client's database connection and frees CDSI resources.
 func (c *Client) Close() error {
+	if c.httpTransport != nil {
+		c.httpTransport.CloseIdleConnections()
+	}
 	c.cdsiOnce = sync.Once{}
 	c.cdsiErr = nil
 	if c.connMgr != nil {
@@ -707,6 +717,13 @@ func (c *Client) ensureCDSI() error {
 			return
 		}
 		c.connMgr, c.cdsiErr = libsignal.NewConnectionManager(libsignal.EnvironmentProduction, "signal-go")
+		if c.cdsiErr == nil && c.tlsProxy != nil {
+			c.cdsiErr = c.connMgr.SetTLSProxy(c.tlsProxy.host, c.tlsProxy.port)
+			if c.cdsiErr != nil {
+				c.connMgr.Destroy()
+				c.connMgr = nil
+			}
+		}
 		if c.cdsiErr != nil {
 			c.asyncCtx.Destroy()
 			c.asyncCtx = nil

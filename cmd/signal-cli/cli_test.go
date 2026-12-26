@@ -399,3 +399,22 @@ func TestContactPatch(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestGlobalAccountAndScrubbedLog(t *testing.T) {
+	dir := testDir(t)
+	path := filepath.Join(dir, "client.log")
+	invoke(t, dir, "", "-u", "+12025550123", "--disable-send-log", "--log-file", path, "--scrub-log", "listContacts")
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 || bytes.Contains(data, []byte(testACI)) || bytes.Contains(data, []byte(dir)) {
+		t.Fatal("sensitive log", err)
+	}
+	var out bytes.Buffer
+	src := []byte("sync from " + testACI + " +12025550123 name=Hidden\n")
+	n, err := (scrubWriter{&out}).Write(src)
+	if n != len(src) || err != nil || out.String() != "sync from [redacted] [redacted] [redacted]\n" {
+		t.Fatal(n, out.String(), err)
+	}
+	if g, _, p, err := parse([]string{"--username", "+12025550123", "send", "-u", "hello.45", "-m", "test"}); err != nil || g.get("account") != "+12025550123" || p.get("username") != "hello.45" {
+		t.Fatal(g, p, err)
+	}
+}

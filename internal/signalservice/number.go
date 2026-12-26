@@ -56,7 +56,7 @@ func (s *Service) StartChangeNumber(ctx context.Context, number string, voice bo
 			return "", errors.New("captcha required, use --captcha")
 		}
 		return strings.TrimPrefix(captcha, "signalcaptcha://"), nil
-	}, s.tlsConfig, s.logger)
+	}, s.httpTransport, s.logger)
 	if err != nil {
 		return err
 	}

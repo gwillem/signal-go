@@ -3,7 +3,6 @@ package signalservice
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,11 +22,8 @@ type Transport struct {
 }
 
 // NewTransport creates a new HTTP transport for the Signal API.
-func NewTransport(baseURL string, tlsConf *tls.Config, logger *log.Logger) *Transport {
-	client := &http.Client{}
-	if tlsConf != nil {
-		client.Transport = &http.Transport{TLSClientConfig: tlsConf}
-	}
+func NewTransport(baseURL string, httpTransport http.RoundTripper, logger *log.Logger) *Transport {
+	client := &http.Client{Transport: httpTransport}
 	return &Transport{
 		baseURL: baseURL,
 		client:  client,

@@ -76,3 +76,17 @@ func (cm *ConnectionManager) Destroy() {
 		cm.ptr = nil
 	}
 }
+
+// SetTLSProxy configures the same Signal TLS tunnel used for the Go HTTP transport.
+func (cm *ConnectionManager) SetTLSProxy(host string, port uint16) error {
+	scheme := C.CString("org.signal.tls")
+	defer C.free(unsafe.Pointer(scheme))
+	name := C.CString(host)
+	defer C.free(unsafe.Pointer(name))
+	var proxy C.SignalMutPointerConnectionProxyConfig
+	if err := wrapError(C.signal_connection_proxy_config_new(&proxy, (*C.int8_t)(unsafe.Pointer(scheme)), (*C.int8_t)(unsafe.Pointer(name)), C.int32_t(port), nil, nil)); err != nil {
+		return err
+	}
+	defer C.signal_connection_proxy_config_destroy(proxy)
+	return wrapError(C.signal_connection_manager_set_proxy(C.SignalConstPointerConnectionManager{raw: cm.ptr}, C.SignalConstPointerConnectionProxyConfig{raw: proxy.raw}))
+}

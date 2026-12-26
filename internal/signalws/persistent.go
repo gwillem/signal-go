@@ -2,7 +2,6 @@ package signalws
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"net/http"
 	"sync"
@@ -19,12 +18,12 @@ const (
 
 // PersistentConn wraps a Conn with keep-alive heartbeats and automatic reconnection.
 type PersistentConn struct {
-	mu      sync.Mutex
-	conn    *Conn
-	url     string
-	tlsConf *tls.Config
-	headers http.Header
-	closed  atomic.Bool
+	mu            sync.Mutex
+	conn          *Conn
+	url           string
+	httpTransport http.RoundTripper
+	headers       http.Header
+	closed        atomic.Bool
 
 	keepAliveInterval time.Duration
 	keepAliveTimeout  time.Duration
@@ -32,8 +31,8 @@ type PersistentConn struct {
 
 	// pendingKeepAlive tracks the ID of an outstanding keep-alive request.
 	pendingKeepAlive atomic.Uint64
-	keepAliveSentAt  atomic.Int64   // UnixMilli when keep-alive was sent
-	keepAliveAcked   chan struct{}   // signaled when keep-alive response received
+	keepAliveSentAt  atomic.Int64  // UnixMilli when keep-alive was sent
+	keepAliveAcked   chan struct{} // signaled when keep-alive response received
 
 	cancel context.CancelFunc // cancels the keep-alive goroutine
 }
@@ -62,10 +61,10 @@ func WithHeaders(h http.Header) Option {
 }
 
 // DialPersistent dials a WebSocket and returns a PersistentConn with keep-alive and reconnect.
-func DialPersistent(ctx context.Context, url string, tlsConf *tls.Config, opts ...Option) (*PersistentConn, error) {
+func DialPersistent(ctx context.Context, url string, httpTransport http.RoundTripper, opts ...Option) (*PersistentConn, error) {
 	pc := &PersistentConn{
 		url:               url,
-		tlsConf:           tlsConf,
+		httpTransport:     httpTransport,
 		keepAliveInterval: defaultKeepAliveInterval,
 		keepAliveTimeout:  defaultKeepAliveTimeout,
 		keepAliveAcked:    make(chan struct{}, 1),
@@ -74,7 +73,7 @@ func DialPersistent(ctx context.Context, url string, tlsConf *tls.Config, opts .
 		o(pc)
 	}
 
-	conn, err := Dial(ctx, url, tlsConf, pc.headers)
+	conn, err := Dial(ctx, url, httpTransport, pc.headers)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +260,7 @@ func (pc *PersistentConn) reconnect(ctx context.Context) error {
 		pc.conn = nil
 	}
 
-	conn, err := Dial(ctx, pc.url, pc.tlsConf, pc.headers)
+	conn, err := Dial(ctx, pc.url, pc.httpTransport, pc.headers)
 	if err != nil {
 		return fmt.Errorf("signalws: reconnect: %w", err)
 	}

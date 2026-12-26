@@ -2,7 +2,7 @@ package signalservice
 
 import (
 	"context"
-	"crypto/tls"
+
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -72,10 +72,10 @@ func RegisterPrimary(
 	transport string, // "sms" or "voice"
 	getCode func() (string, error),
 	getCaptcha func() (string, error),
-	tlsConf *tls.Config,
+	httpTransport http.RoundTripper,
 	logger *log.Logger,
 ) (*PrimaryRegistrationResult, error) {
-	session, err := RequestRegistration(ctx, apiURL, number, transport, getCaptcha, tlsConf, logger)
+	session, err := RequestRegistration(ctx, apiURL, number, transport, getCaptcha, httpTransport, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -84,12 +84,12 @@ func RegisterPrimary(
 	if err != nil {
 		return nil, fmt.Errorf("primary registration: get code from user: %w", err)
 	}
-	return VerifyRegistration(ctx, apiURL, number, session, code, tlsConf, logger)
+	return VerifyRegistration(ctx, apiURL, number, session, code, httpTransport, logger)
 }
 
 // RequestRegistration requests an SMS or voice code and returns its session ID.
-func RequestRegistration(ctx context.Context, apiURL, number, transport string, getCaptcha func() (string, error), tlsConf *tls.Config, logger *log.Logger) (string, error) {
-	t := NewTransport(apiURL, tlsConf, logger)
+func RequestRegistration(ctx context.Context, apiURL, number, transport string, getCaptcha func() (string, error), httpTransport http.RoundTripper, logger *log.Logger) (string, error) {
+	t := NewTransport(apiURL, httpTransport, logger)
 
 	// Step 1: Create verification session (POST /v1/verification/session).
 	logf(logger, "creating verification session for %s", number)
@@ -154,8 +154,8 @@ func RequestRegistration(ctx context.Context, apiURL, number, transport string, 
 }
 
 // VerifyRegistration completes a previously requested verification session.
-func VerifyRegistration(ctx context.Context, apiURL, number, id, code string, tlsConf *tls.Config, logger *log.Logger) (*PrimaryRegistrationResult, error) {
-	return VerifyRegistrationWithPIN(ctx, apiURL, number, id, code, "", tlsConf, logger)
+func VerifyRegistration(ctx context.Context, apiURL, number, id, code string, httpTransport http.RoundTripper, logger *log.Logger) (*PrimaryRegistrationResult, error) {
+	return VerifyRegistrationWithPIN(ctx, apiURL, number, id, code, "", httpTransport, logger)
 }
 
 func verifySession(ctx context.Context, t *Transport, id, code string) error {
@@ -173,8 +173,8 @@ func verifySession(ctx context.Context, t *Transport, id, code string) error {
 	return nil
 }
 
-func VerifyRegistrationWithPIN(ctx context.Context, apiURL, number, id, code, pin string, tlsConf *tls.Config, logger *log.Logger) (*PrimaryRegistrationResult, error) {
-	return FinishRegistration(ctx, apiURL, RegistrationOptions{Identifier: number, Session: id, Code: code, PIN: pin}, tlsConf, logger)
+func VerifyRegistrationWithPIN(ctx context.Context, apiURL, number, id, code, pin string, httpTransport http.RoundTripper, logger *log.Logger) (*PrimaryRegistrationResult, error) {
+	return FinishRegistration(ctx, apiURL, RegistrationOptions{Identifier: number, Session: id, Code: code, PIN: pin}, httpTransport, logger)
 }
 
 type RegistrationOptions struct {
@@ -200,8 +200,8 @@ func registrationIdentity(data []byte) (*libsignal.IdentityKeyPair, error) {
 	return &libsignal.IdentityKeyPair{PrivateKey: k, PublicKey: pub}, nil
 }
 
-func FinishRegistration(ctx context.Context, apiURL string, o RegistrationOptions, tlsConf *tls.Config, logger *log.Logger) (*PrimaryRegistrationResult, error) {
-	t := NewTransport(apiURL, tlsConf, logger)
+func FinishRegistration(ctx context.Context, apiURL string, o RegistrationOptions, httpTransport http.RoundTripper, logger *log.Logger) (*PrimaryRegistrationResult, error) {
+	t := NewTransport(apiURL, httpTransport, logger)
 	var master []byte
 	var previous store.Account
 	if o.Previous != nil {

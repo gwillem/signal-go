@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/tls"
+
 	"fmt"
 	"io"
 	"net/http"
@@ -20,7 +20,7 @@ import (
 )
 
 // downloadAttachment downloads and decrypts an attachment from Signal's CDN.
-func downloadAttachment(ctx context.Context, ptr *proto.AttachmentPointer, tlsConf *tls.Config) ([]byte, error) {
+func downloadAttachment(ctx context.Context, ptr *proto.AttachmentPointer, httpTransport http.RoundTripper) ([]byte, error) {
 	if ptr == nil {
 		return nil, fmt.Errorf("attachment: nil pointer")
 	}
@@ -40,11 +40,7 @@ func downloadAttachment(ctx context.Context, ptr *proto.AttachmentPointer, tlsCo
 		return nil, fmt.Errorf("attachment: create request: %w", err)
 	}
 
-	client := &http.Client{Timeout: 2 * time.Minute}
-	if tlsConf != nil {
-		client.Transport = &http.Transport{TLSClientConfig: tlsConf}
-	}
-
+	client := &http.Client{Timeout: 2 * time.Minute, Transport: httpTransport}
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("attachment: download: %w", err)
@@ -100,7 +96,7 @@ type uploadForm struct {
 }
 
 func (s *Service) DownloadAttachment(ctx context.Context, ptr *proto.AttachmentPointer) ([]byte, error) {
-	return downloadAttachment(ctx, ptr, s.tlsConfig)
+	return downloadAttachment(ctx, ptr, s.httpTransport)
 }
 
 func (s *Service) UploadAttachment(ctx context.Context, data []byte, name, mediaType string) (*proto.AttachmentPointer, error) {

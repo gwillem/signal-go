@@ -2,7 +2,7 @@ package signalservice
 
 import (
 	"context"
-	"crypto/tls"
+
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -32,7 +32,7 @@ type Service struct {
 	localACI       string
 	localDeviceID  int
 	wsURL          string
-	tlsConfig      *tls.Config
+	httpTransport  http.RoundTripper
 	logger         *log.Logger
 	debugDir       string
 	receiving      atomic.Bool // guards against concurrent receiveMessages calls
@@ -45,7 +45,7 @@ type ServiceConfig struct {
 	IgnoreAvatars  bool
 	APIURL         string
 	WSURL          string
-	TLSConfig      *tls.Config
+	HTTPTransport  http.RoundTripper
 	Store          *store.Store
 	Auth           BasicAuth
 	LocalACI       string
@@ -59,13 +59,13 @@ func NewService(cfg ServiceConfig) *Service {
 	s := &Service{
 		numberChanged:  cfg.NumberChanged,
 		receiveStories: cfg.ReceiveStories, ignoreAvatars: cfg.IgnoreAvatars,
-		transport:     NewTransport(cfg.APIURL, cfg.TLSConfig, cfg.Logger),
+		transport:     NewTransport(cfg.APIURL, cfg.HTTPTransport, cfg.Logger),
 		store:         cfg.Store,
 		auth:          cfg.Auth,
 		localACI:      cfg.LocalACI,
 		localDeviceID: cfg.LocalDeviceID,
 		wsURL:         cfg.WSURL,
-		tlsConfig:     cfg.TLSConfig,
+		httpTransport: cfg.HTTPTransport,
 		logger:        cfg.Logger,
 		debugDir:      cfg.DebugDir,
 	}

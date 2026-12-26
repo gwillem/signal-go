@@ -3,7 +3,7 @@ package signalservice
 import (
 	"context"
 	"crypto/rand"
-	"crypto/tls"
+
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -26,16 +26,16 @@ type RegistrationResult struct {
 	PNIRegistrationID int
 
 	// Serialized pre-key records for local storage.
-	ACISignedPreKey   []byte
-	ACIKyberPreKey    []byte
-	PNISignedPreKey   []byte
-	PNIKyberPreKey    []byte
+	ACISignedPreKey []byte
+	ACIKyberPreKey  []byte
+	PNISignedPreKey []byte
+	PNIKyberPreKey  []byte
 }
 
 // RegisterLinkedDevice performs the full device registration after provisioning:
 // generates pre-keys, encrypts device name, calls PUT /v1/devices/link,
 // then uploads pre-keys via PUT /v2/keys.
-func RegisterLinkedDevice(ctx context.Context, apiURL string, data *provisioncrypto.ProvisionData, deviceName string, tlsConf *tls.Config) (*RegistrationResult, error) {
+func RegisterLinkedDevice(ctx context.Context, apiURL string, data *provisioncrypto.ProvisionData, deviceName string, httpTransport http.RoundTripper) (*RegistrationResult, error) {
 	// Reconstruct ACI identity key pair.
 	aciPriv, err := libsignal.DeserializePrivateKey(data.ACIIdentityKeyPrivate)
 	if err != nil {
@@ -121,7 +121,7 @@ func RegisterLinkedDevice(ctx context.Context, apiURL string, data *provisioncry
 	password := generatePassword()
 
 	// Register device.
-	transport := NewTransport(apiURL, tlsConf, nil)
+	transport := NewTransport(apiURL, httpTransport, nil)
 
 	regReq := &RegisterRequest{
 		VerificationCode: data.ProvisioningCode,
@@ -316,4 +316,3 @@ func GenerateProfileKey() []byte {
 	rand.Read(buf)
 	return buf
 }
-

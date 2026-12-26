@@ -299,9 +299,5 @@ func (s *Service) decryptGroupRecord(storageKey signalcrypto.StorageKey, recordI
 
 // storageHTTPClient returns an HTTP client configured for the storage service.
 func (s *Service) storageHTTPClient() *http.Client {
-	client := &http.Client{}
-	if s.tlsConfig != nil {
-		client.Transport = &http.Transport{TLSClientConfig: s.tlsConfig}
-	}
-	return client
+	return &http.Client{Transport: s.httpTransport}
 }

@@ -12,7 +12,7 @@ import (
 // A trailing ? denotes a switch, + a list, and * an optional listener address.
 const targets = "group-id:g+ note-to-self? notify-self?"
 const receiveOpts = "ignore-attachments? ignore-stories? ignore-avatars? ignore-stickers? send-read-receipts?"
-const globals = "account:a data-dir:d config:c output:o verbose:v? log-file service-environment trust-new-identities version? help:h?"
+const globals = "account:a data-dir:d config:c output:o verbose:v? log-file scrub-log? disable-send-log? tls-proxy service-environment trust-new-identities version? help:h?"
 
 var commands = map[string]string{
 	"startChangeNumber":          "voice:v? captcha",
@@ -119,6 +119,10 @@ func schema(spec string) map[string]option {
 		if def, ok := out[canonical]; ok {
 			out[alias] = def
 		}
+	}
+	if spec == globals {
+		out["-u"] = out["--account"]
+		out["--username"] = out["--account"]
 	}
 	return out
 }

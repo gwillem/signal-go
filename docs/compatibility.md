@@ -55,7 +55,14 @@ for uploads through RPC. Local paths are accepted only from the CLI.
 Protect socket access. Running a daemon and a separate CLI receiver on the
 same account can interrupt delivery.
 
-Only the live service is supported. Extra Java global flags, proxy settings,
+The account selector also accepts -u and --username before a command.
+--tls-proxy accepts a host, host:port or Signal proxy link. The outer TLS
+connection verifies the proxy using system trust, and the inner connection
+checks the Signal service certificate. --scrub-log masks common identifiers
+and sensitive fields. Inspect logs before sharing them. --disable-send-log
+is accepted because Go currently keeps no persistent message resend log.
+
+Only the live service is supported. Full send-log retry behavior,
 full JSON schema compatibility and exact exception mapping remain open.
 
 ## Validation

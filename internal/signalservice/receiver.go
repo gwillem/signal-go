@@ -3,7 +3,7 @@ package signalservice
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
+
 	"encoding/base64"
 	"fmt"
 	"iter"
@@ -34,7 +34,7 @@ type Receiver struct {
 	debugDir          string
 	localACI          string
 	localDeviceID     int
-	tlsConfig         *tls.Config
+	httpTransport     http.RoundTripper
 
 	// Callbacks for cross-boundary operations (provided by Service).
 	sendRetryReceipt   func(ctx context.Context, senderACI string, senderDevice uint32, content []byte, msgType uint8, timestamp uint64) error
@@ -81,7 +81,7 @@ func (s *Service) ReceiveMessages(ctx context.Context) iter.Seq2[Message, error]
 			headers.Set("X-Signal-Receive-Stories", "true")
 		}
 		logf(s.logger, "connecting to WebSocket url=%s user=%s", wsEndpoint, s.auth.Username)
-		conn, err := signalws.DialPersistent(ctx, wsEndpoint, s.tlsConfig,
+		conn, err := signalws.DialPersistent(ctx, wsEndpoint, s.httpTransport,
 			signalws.WithHeaders(headers),
 			signalws.WithKeepAliveCallback(func(rtt time.Duration) {
 				logf(s.logger, "keep-alive OK rtt=%s", rtt)
@@ -101,7 +101,7 @@ func (s *Service) ReceiveMessages(ctx context.Context) iter.Seq2[Message, error]
 			logger:      s.logger,
 			debugDir:    s.debugDir,
 			localACI:    s.localACI, localDeviceID: s.localDeviceID,
-			tlsConfig:          s.tlsConfig,
+			httpTransport:      s.httpTransport,
 			sendRetryReceipt:   s.sendRetryReceipt,
 			handleRetryReceipt: s.handleRetryReceipt,
 			getProfile:         s.GetProfile,
@@ -715,7 +715,7 @@ func (r *Receiver) handleContactSync(ctx context.Context, contacts *proto.SyncMe
 	logf(r.logger, "downloading contact sync attachment (cdnId=%d cdnKey=%s cdnNumber=%d size=%d)",
 		blob.GetCdnId(), blob.GetCdnKey(), blob.GetCdnNumber(), blob.GetSize())
 
-	data, err := downloadAttachment(ctx, blob, r.tlsConfig)
+	data, err := downloadAttachment(ctx, blob, r.httpTransport)
 	if err != nil {
 		return fmt.Errorf("contact sync: download: %w", err)
 	}

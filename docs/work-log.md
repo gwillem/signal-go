@@ -201,3 +201,9 @@
 
 - Compared Android SyncMessageProcessor and MultiDeviceKeysUpdateJob. Respond to contact, block list, configuration, sticker and storage key requests only on the primary and only for a linked device on the same account. Persist the synced entropy pool and media key alongside the storage key.
 - Native suite passed including configuration and pack pairing, key storage, and rejection of requests from other accounts and invalid devices. Built the updated CLI.
+
+## 2026-12-26 · Global options and proxy
+
+- The live daemon test again passed Unix and TCP RPC, HTTP send, styled SSE delivery, Java sender transcript and Java recipient checks. Native vet, race, Go 1.27.4 and emulated Linux ARM64 tests passed before the transport refactor.
+- Checked Android TlsProxySocketFactory and PushServiceSocket, plus libsignal proxy ownership. Shared a per-client transport across provisioning, REST, media, storage and WebSocket reconnects. Configured the corresponding proxy on the native connection manager. Added account aliases, log scrubbing and the send-log opt-out. Go has no persistent resend log.
+- Native suite passed including nested TLS over a local proxy, proxy parsing, native manager setup, log-file scrubbing and global option scope. No third-party proxy saw test account traffic.
