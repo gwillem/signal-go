@@ -46,3 +46,27 @@ it, CMake can silently select the host assembler and produce an archive
 with mixed architectures. If an old build fails with ELF machine 62, run
 `(cd build/libsignal && cargo clean --target aarch64-unknown-linux-gnu --release -p boring-sys)`
 and rebuild.
+
+## GitHub-hosted native builds
+
+The manual [native workflow](../.github/workflows/native.yml) builds from
+the pinned submodule without a published libsignal-bin release. It uses
+macos-15 on Apple silicon and native Ubuntu amd64 and arm64 runners. A local
+Mac is unnecessary. The workflow only reads repository contents and uploads
+workflow artifacts. It does not publish a release or use Signal accounts.
+
+Once the workflow is on the default branch and remote execution is authorized,
+use **Actions → Native signal-cli builds → Run workflow**, or run
+
+```sh
+gh workflow run native.yml --ref main
+gh run list --workflow native.yml --event workflow_dispatch
+gh run watch "$RUN_ID" --exit-status
+gh run download "$RUN_ID" -n signal-cli-darwin-arm64 -D dist/darwin-arm64
+(cd dist/darwin-arm64 && shasum -a 256 -c SHA256SUMS)
+```
+
+Choose the run ID for the reviewed commit. Each platform artifact contains
+a tarball preserving the executable bit, the static FFI archive, header,
+source revisions and checksums. The macOS executable is not notarized.
+The separate libsignal-bin workflow packages the three archives for release.

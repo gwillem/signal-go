@@ -104,3 +104,8 @@
 
 - Added per-member format validation to libsignal-bin 4e261cf. Checked 1,442 Linux amd64 and 1,523 Linux arm64 objects, a small cross-compiled Darwin fixture and the negative mismatch case. actionlint passed. The local sibling dist/linux directory contains both Linux archives, the pinned header and verified checksums.
 - Updated the build instructions and upgrade skill. The skill validator passed. Compared the command registry against all 57 v0.14.11 command headings, documented the 42 implemented entry points and 15 missing ones, and corrected the README.
+
+## 2026-12-26 · Hosted builds
+
+- Added a manual, read-only signal-go workflow that builds from source on macos-15, ubuntu-24.04 and ubuntu-24.04-arm. Each job tests its own archive, smoke-tests the CLI and packages both with source IDs and checksums. This is independent of the sibling release workflow.
+- actionlint passed. The workflows remain local and have not run on GitHub.

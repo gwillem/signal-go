@@ -40,7 +40,7 @@ triples, macOS minimum, toolchain and header path aligned with the Makefile.
 Run the sibling verify-archive.sh with each built platform name and archive
 path, for example `../libsignal-bin/verify-archive.sh linux-arm64 internal/libsignal/lib/linux-arm64/libsignal_ffi.a`.
 Check every member because CMake can silently select the host assembler.
-Run the Linux ARM64 suite as described in docs/building.md and use a Mac
+Run the Linux ARM64 suite as described in docs/building.md and use the GitHub-hosted macos-15 job in .github/workflows/native.yml
 for Darwin validation. Update docs/work-log.md. Commit the lock and workflow changes in the sibling,
 then stage the submodule gitlink, version, bindings, tests and docs here.
 Report tests and platforms actually verified.
