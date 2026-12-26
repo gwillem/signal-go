@@ -223,3 +223,8 @@
 
 - Followed v0.14.11 ConfigLoader for global defaults. Read system settings then the explicitly selected JSON file or the XDG user file. CLI flags take precedence. Checked explicit false, null, enum normalization, malformed options and data-dir alias precedence.
 - Native uncached tests with vet and CLI build passed. Updated the README and normalized the trailing blank line in the sticker proto. Full change-set whitespace check passed.
+
+## 2026-12-26 · Receive event compatibility
+
+- Compared Android LibSignalChatConnection and SignalServiceCipher with Java JsonMessageEnvelope and JsonDataMessage. Preserved server timestamps and sealed-sender status. Expanded JSON output for syncs, edit transcripts, reactions, quotes, polls, group revisions, pins, deletions, previews, shared contacts and payment notifications.
+- Uncached native vet suite and CLI build passed. Tested field names, edit nesting, read syncs and omission of profile and attachment keys.

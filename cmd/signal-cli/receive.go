@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 
@@ -28,7 +29,30 @@ func attachmentObject(f *proto.AttachmentPointer) object {
 func envelope(c *client.Client, m client.Message) object {
 	when := m.Timestamp.UnixMilli()
 	e := object{"source": identifier(m.SenderNumber, m.Sender), "sourceNumber": nullable(m.SenderNumber), "sourceUuid": m.Sender, "sourceName": nullable(m.SenderName), "sourceDevice": m.Device, "timestamp": when}
+	e["serverReceivedTimestamp"], e["serverDeliveredTimestamp"], e["isUnidentifiedSender"] = m.ServerReceivedTimestamp, m.ServerDeliveredTimestamp, m.UnidentifiedSender
 	switch {
+	case m.ContactsSync:
+		e["syncMessage"] = object{"type": "CONTACTS_SYNC"}
+	case len(m.SyncRead) > 0:
+		reads := []object{}
+		for _, r := range m.SyncRead {
+			item := object{"timestamp": r.GetTimestamp()}
+			addAddress(c, item, "sender", uuidString(r.SenderAciBinary, r.GetSenderAci()))
+			reads = append(reads, item)
+		}
+		e["syncMessage"] = object{"readMessages": reads}
+	case m.SyncBlocked != nil:
+		numbers, groups := []string{}, []string{}
+		for id := range m.SyncBlocked {
+			if len(id) == 64 {
+				groups = append(groups, groupBase64(id))
+			} else {
+				numbers = append(numbers, identifier(c.LookupNumber(id), id))
+			}
+		}
+		sort.Strings(numbers)
+		sort.Strings(groups)
+		e["syncMessage"] = object{"blockedNumbers": numbers, "blockedGroupIds": groups}
 	case m.Receipt != nil:
 		if m.ReceiptWhen != 0 {
 			when = int64(m.ReceiptWhen)
@@ -53,6 +77,8 @@ func envelope(c *client.Client, m client.Message) object {
 			story["textAttachment"] = object{"text": text.GetText()}
 		}
 		if m.IsSync {
+			story["destinationUuid"] = nullable(m.SyncTo)
+			story["destinationNumber"] = nullable(c.LookupNumber(m.SyncTo))
 			e["syncMessage"] = object{"sentStoryMessage": story}
 		} else {
 			e["storyMessage"] = story
@@ -61,25 +87,32 @@ func envelope(c *client.Client, m client.Message) object {
 		dm := m.Data
 		data := object{"timestamp": when, "message": nullable(m.Body), "expiresInSeconds": dm.GetExpireTimer(), "viewOnce": dm.GetIsViewOnce()}
 		addRanges(c, data, dm.GetBodyRanges())
+		addDataFields(c, data, dm)
 		if m.GroupID != "" {
-			data["groupInfo"] = object{"groupId": groupBase64(m.GroupID), "groupName": m.GroupName, "type": "DELIVER"}
+			kind := "DELIVER"
+			if len(dm.GetGroupV2().GetGroupChange()) > 0 {
+				kind = "UPDATE"
+			}
+			data["groupInfo"] = object{"groupId": groupBase64(m.GroupID), "groupName": m.GroupName, "type": kind, "revision": dm.GetGroupV2().GetRevision()}
 		}
 		if story := dm.GetStoryContext(); story != nil {
-			data["storyContext"] = object{"authorUuid": uuidString(story.AuthorAciBinary, story.GetAuthorAci()), "sentTimestamp": story.GetSentTimestamp()}
+			aci := uuidString(story.AuthorAciBinary, story.GetAuthorAci())
+			data["storyContext"] = object{"authorNumber": nullable(c.LookupNumber(aci)), "authorUuid": aci, "sentTimestamp": story.GetSentTimestamp()}
 		}
 		if sticker := dm.GetSticker(); sticker != nil {
 			data["sticker"] = object{"packId": hex.EncodeToString(sticker.PackId), "stickerId": sticker.GetStickerId()}
 		}
 		if r := dm.GetReaction(); r != nil {
 			aci := uuidString(r.TargetAuthorAciBinary, r.GetTargetAuthorAci())
-			data["reaction"] = object{"emoji": r.GetEmoji(), "targetAuthor": identifier(c.LookupNumber(aci), aci), "targetSentTimestamp": r.GetTargetSentTimestamp(), "isRemove": r.GetRemove()}
+			data["reaction"] = object{"emoji": r.GetEmoji(), "targetAuthor": identifier(c.LookupNumber(aci), aci), "targetAuthorNumber": nullable(c.LookupNumber(aci)), "targetAuthorUuid": aci, "targetSentTimestamp": r.GetTargetSentTimestamp(), "isRemove": r.GetRemove()}
 		}
 		if del := dm.GetDelete(); del != nil {
-			data["remoteDelete"] = object{"timestamp": del.GetTargetSentTimestamp()}
+			data["remoteDelete"] = object{"timestamp": del.GetTargetSentTimestamp(), "targetTimestamp": del.GetTargetSentTimestamp()}
 		}
 		if q := dm.GetQuote(); q != nil {
 			data["quote"] = object{"id": q.GetId(), "authorUuid": uuidString(q.AuthorAciBinary, q.GetAuthorAci()), "text": q.GetText()}
 			quote := data["quote"].(object)
+			addAddress(c, quote, "author", uuidString(q.AuthorAciBinary, q.GetAuthorAci()))
 			if len(q.GroupId) > 0 {
 				quote["groupId"] = groupBase64(hex.EncodeToString(q.GroupId))
 			}
@@ -100,7 +133,8 @@ func envelope(c *client.Client, m client.Message) object {
 			data["pollCreate"] = object{"question": poll.GetQuestion(), "allowMultiple": poll.GetAllowMultiple(), "options": poll.Options}
 		}
 		if vote := dm.GetPollVote(); vote != nil {
-			data["pollVote"] = object{"targetAuthor": uuidString(vote.TargetAuthorAciBinary, ""), "targetSentTimestamp": vote.GetTargetSentTimestamp(), "optionIndexes": vote.OptionIndexes, "voteCount": vote.GetVoteCount()}
+			data["pollVote"] = object{"targetSentTimestamp": vote.GetTargetSentTimestamp(), "optionIndexes": vote.OptionIndexes, "voteCount": vote.GetVoteCount()}
+			addAddress(c, data["pollVote"].(object), "author", uuidString(vote.TargetAuthorAciBinary, ""))
 		}
 		if end := dm.GetPollTerminate(); end != nil {
 			data["pollTerminate"] = object{"targetSentTimestamp": end.GetTargetSentTimestamp()}
@@ -114,7 +148,10 @@ func envelope(c *client.Client, m client.Message) object {
 		}
 		switch {
 		case m.IsSync:
-			data["destination"] = identifier(m.SyncToNumber, m.SyncTo)
+			if m.EditTarget > 0 {
+				data = object{"editMessage": object{"targetSentTimestamp": m.EditTarget, "dataMessage": data}}
+			}
+			data["destination"] = nullable(identifier(m.SyncToNumber, m.SyncTo))
 			data["destinationNumber"] = nullable(m.SyncToNumber)
 			data["destinationUuid"] = nullable(m.SyncTo)
 			e["syncMessage"] = object{"sentMessage": data}
@@ -160,6 +197,13 @@ func processEvent(ctx context.Context, acc *account, p options, m client.Message
 		for _, q := range m.Data.GetQuote().GetAttachments() {
 			if q.Thumbnail != nil {
 				files = append(files, q.Thumbnail)
+			}
+		}
+		if !p.yes("ignore-avatars") {
+			for _, contact := range m.Data.GetContact() {
+				if avatar := contact.GetAvatar().GetAvatar(); avatar != nil {
+					files = append(files, avatar)
+				}
 			}
 		}
 		for _, preview := range m.Data.GetPreview() {

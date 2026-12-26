@@ -9,6 +9,7 @@ import (
 	"iter"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,24 +48,30 @@ type Receiver struct {
 
 // Message represents a received Signal message.
 type Message struct {
-	ReceiptWhen  uint64                `json:"-"`
-	Data         *proto.DataMessage    `json:"-"`
-	EditTarget   uint64                `json:"-"`
-	Typing       *proto.TypingMessage  `json:"-"`
-	Receipt      *proto.ReceiptMessage `json:"-"`
-	Story        *proto.StoryMessage   `json:"-"`
-	IsSync       bool                  `json:"-"`
-	Sender       string                // sender ACI UUID
-	SenderNumber string                // sender phone number (if known from contacts)
-	SenderName   string                // sender display name (if known from contacts)
-	Device       uint32                // sender device ID
-	Timestamp    time.Time             // sender timestamp
-	Body         string                // text content
-	SyncTo       string                // recipient ACI if this is a SyncMessage (sent by our other device)
-	SyncToNumber string                // recipient phone number (if known from contacts)
-	SyncToName   string                // recipient display name (if known from contacts)
-	GroupID      string                // group identifier (hex) if this is a group message
-	GroupName    string                // group name (if known)
+	ServerReceivedTimestamp  uint64
+	ServerDeliveredTimestamp uint64
+	UnidentifiedSender       bool
+	SyncRead                 []*proto.SyncMessage_Read `json:"-"`
+	SyncBlocked              store.BlockList           `json:"-"`
+	ContactsSync             bool                      `json:"-"`
+	ReceiptWhen              uint64                    `json:"-"`
+	Data                     *proto.DataMessage        `json:"-"`
+	EditTarget               uint64                    `json:"-"`
+	Typing                   *proto.TypingMessage      `json:"-"`
+	Receipt                  *proto.ReceiptMessage     `json:"-"`
+	Story                    *proto.StoryMessage       `json:"-"`
+	IsSync                   bool                      `json:"-"`
+	Sender                   string                    // sender ACI UUID
+	SenderNumber             string                    // sender phone number (if known from contacts)
+	SenderName               string                    // sender display name (if known from contacts)
+	Device                   uint32                    // sender device ID
+	Timestamp                time.Time                 // sender timestamp
+	Body                     string                    // text content
+	SyncTo                   string                    // recipient ACI if this is a SyncMessage (sent by our other device)
+	SyncToNumber             string                    // recipient phone number (if known from contacts)
+	SyncToName               string                    // recipient display name (if known from contacts)
+	GroupID                  string                    // group identifier (hex) if this is a group message
+	GroupName                string                    // group name (if known)
 }
 
 // ReceiveMessages connects to the authenticated WebSocket and returns an iterator
@@ -169,6 +176,12 @@ func (r *Receiver) run(ctx context.Context, conn wsConn, yield func(Message, err
 			continue
 		}
 
+		for _, header := range req.GetHeaders() {
+			if name, v, ok := strings.Cut(header, ":"); ok && strings.EqualFold(name, "X-Signal-Timestamp") {
+				msg.ServerDeliveredTimestamp, _ = strconv.ParseUint(strings.TrimSpace(v), 10, 64)
+				break
+			}
+		}
 		if !yield(*msg, nil) {
 			return
 		}
@@ -195,7 +208,7 @@ func serviceID(raw []byte, legacy string) string {
 
 // handleEnvelope parses an Envelope protobuf and decrypts the content.
 // Returns nil, nil for internal control traffic.
-func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, error) {
+func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (result *Message, err error) {
 	var env proto.Envelope
 	if err := pb.Unmarshal(data, &env); err != nil {
 		return nil, fmt.Errorf("unmarshal envelope: %w", err)
@@ -204,6 +217,12 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 	dumpEnvelope(r.debugDir, data, &env, r.logger)
 
 	envType := env.GetType()
+	defer func() {
+		if result != nil {
+			result.ServerReceivedTimestamp = env.GetServerTimestamp()
+			result.UnidentifiedSender = envType == proto.Envelope_UNIDENTIFIED_SENDER
+		}
+	}()
 	senderACI := serviceID(env.SourceServiceIdBinary, env.GetSourceServiceId())
 	destServiceID := serviceID(env.DestinationServiceIdBinary, env.GetDestinationServiceId())
 	if (len(env.DestinationServiceIdBinary) > 0 && destServiceID == "") || (envType != proto.Envelope_UNIDENTIFIED_SENDER && envType != proto.Envelope_SERVER_DELIVERY_RECEIPT && senderACI == "") {
@@ -398,7 +417,7 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 		// SyncMessage.Sent: message sent by our other device.
 		if sent := sm.GetSent(); sent != nil {
 			if story := sent.GetStoryMessage(); story != nil {
-				msg := &Message{Sender: senderACI, Device: senderDevice, Timestamp: time.UnixMilli(int64(sent.GetTimestamp())), Story: story, IsSync: true}
+				msg := &Message{Sender: senderACI, Device: senderDevice, Timestamp: time.UnixMilli(int64(sent.GetTimestamp())), Story: story, IsSync: true, SyncTo: serviceID(sent.DestinationServiceIdBinary, sent.GetDestinationServiceId())}
 				if group := story.GetGroup(); group != nil {
 					r.populateGroupInfo(msg, group.MasterKey, int(group.GetRevision()))
 				}
@@ -442,11 +461,21 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 				}
 			}
 		}
+		syncEvent := func() *Message {
+			return &Message{Sender: senderACI, Device: senderDevice, Timestamp: time.UnixMilli(int64(env.GetTimestamp())), IsSync: true}
+		}
+		if len(sm.Read) > 0 {
+			msg := syncEvent()
+			msg.SyncRead = sm.Read
+			return msg, nil
+		}
 		if cfg := sm.GetConfiguration(); cfg != nil {
 			return nil, r.dataStore.UpdateConfiguration(store.Configuration{ReadReceipts: cfg.ReadReceipts, TypingIndicators: cfg.TypingIndicators, UnidentifiedDeliveryIndicators: cfg.UnidentifiedDeliveryIndicators, LinkPreviews: cfg.LinkPreviews})
 		}
 		if blocked := sm.GetBlocked(); blocked != nil {
-			return nil, r.dataStore.SaveBlockList(parseBlockList(blocked))
+			msg := syncEvent()
+			msg.SyncBlocked = parseBlockList(blocked)
+			return msg, r.dataStore.SaveBlockList(msg.SyncBlocked)
 		}
 		if r.localDeviceID == 1 {
 			return nil, nil
@@ -468,8 +497,11 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 		if contacts := sm.GetContacts(); contacts != nil {
 			if err := r.handleContactSync(ctx, contacts); err != nil {
 				logf(r.logger, "contact sync error: %v", err)
+				return nil, nil
 			}
-			return nil, nil
+			msg := syncEvent()
+			msg.ContactsSync = true
+			return msg, nil
 		}
 	}
 

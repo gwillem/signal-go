@@ -28,7 +28,7 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | sendTyping, sendReceipt, sendReaction, remoteDelete | Structured messages. |
 | sendPollCreate, sendPollVote, sendPollTerminate, sendPinMessage, sendUnpinMessage, sendAdminDelete | Structured data messages. Server permission checks and every recipient combination have not been tested live. |
 | sendMessageRequestResponse, sendPaymentNotification | Sync responses and payment receipt payloads. |
-| receive, getAttachment | Message envelopes and local attachment cache. The complete event and plain-text formats differ from Java. |
+| receive, getAttachment | Envelope timestamps, sender metadata, edits, previews, shared contacts, pins, read syncs, block syncs, and local attachment cache. The complete event and plain-text formats differ from Java. |
 | jsonRpc, daemon | Named parameters, batches, notifications, startLink and finishLink, receive subscriptions, Unix, TCP, HTTP and SSE. Error mapping and event fields are partial. |
 | startChangeNumber, finishChangeNumber | Primary verification, PNI key transition, linked-device payloads, and recovery after a lost response. Offline tests only. One-time PNI key replenishment remains incomplete. |
 | setPin, removePin | Primary-only SVR2 backup, expose and delete with libsignal attestation and registration lock. Tested offline only. |
