@@ -52,6 +52,7 @@ type account struct {
 	deleted   bool
 }
 type app struct {
+	staging        bool
 	proxy          client.Option
 	ignoreAvatars  bool
 	receiveStories bool
@@ -63,6 +64,9 @@ type app struct {
 
 func (a *app) clientOptions() []client.Option {
 	opts := []client.Option{client.WithDataDir(a.dir), client.WithReceiveStories(a.receiveStories), client.WithIgnoreAvatars(a.ignoreAvatars), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust)}
+	if a.staging {
+		opts = append(opts, client.WithStaging())
+	}
 	if a.proxy != nil {
 		opts = append(opts, a.proxy)
 	}
@@ -138,8 +142,8 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	if g.has("output") && !asJSON && g.get("output") != "plain-text" {
 		return fail(errors.New("invalid output mode"))
 	}
-	if g.has("service-environment") && g.get("service-environment") != "live" {
-		return fail(errors.New("only live environment supported"))
+	if g.has("service-environment") && g.get("service-environment") != "live" && g.get("service-environment") != "staging" {
+		return fail(errors.New("expected live or staging"))
 	}
 	switch g.get("trust-new-identities") {
 	case "", "on-first-use", "always", "never":
@@ -158,6 +162,10 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	}
 	if a.dir == "" {
 		a.dir = store.DefaultDataDir()
+	}
+	if g.get("service-environment") == "staging" {
+		a.staging = true
+		a.dir = filepath.Join(a.dir, "staging")
 	}
 	if g.yes("verbose") {
 		a.logger = log.New(stderr, "", log.LstdFlags)

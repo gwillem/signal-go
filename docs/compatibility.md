@@ -62,7 +62,9 @@ checks the Signal service certificate. --scrub-log masks common identifiers
 and sensitive fields. Inspect logs before sharing them. --disable-send-log
 is accepted because Go currently keeps no persistent message resend log.
 
-Only the live service is supported. Full send-log retry behavior,
+The CLI defaults to live. --service-environment staging uses a separate
+staging subdirectory under the Go data directory. Staging routes, public
+parameters and account isolation are tested offline. Full send-log retry behavior,
 full JSON schema compatibility and exact exception mapping remain open.
 
 ## Validation

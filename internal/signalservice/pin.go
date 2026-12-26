@@ -155,7 +155,7 @@ func (s *Service) ChangePIN(ctx context.Context, value string, remove bool, lock
 	if status != 200 || auth.Username == "" || auth.Password == "" {
 		return fmt.Errorf("SVR2 credentials unavailable (status %d)", status)
 	}
-	for i, measurement := range svrEnclaves {
+	for i, measurement := range s.enclaveMeasurements() {
 		enclave, err := hex.DecodeString(measurement)
 		if err != nil {
 			return err
@@ -190,7 +190,7 @@ func (s *Service) recoverRegistrationLock(ctx context.Context, challenge []byte,
 	if auth.Username == "" || auth.Password == "" {
 		return "", nil, errors.New("missing SVR2 credentials")
 	}
-	for _, measurement := range svrEnclaves {
+	for _, measurement := range s.enclaveMeasurements() {
 		enclave, err := hex.DecodeString(measurement)
 		if err != nil {
 			return "", nil, err

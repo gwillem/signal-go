@@ -15,15 +15,25 @@ var sealedSenderTrustRoots = []string{
 }
 
 // loadTrustRoots decodes and deserializes all sealed sender trust root public keys.
-func loadTrustRoots() ([]*libsignal.PublicKey, error) {
-	roots := make([]*libsignal.PublicKey, 0, len(sealedSenderTrustRoots))
-	for i, b64 := range sealedSenderTrustRoots {
+func loadTrustRoots(staging bool) ([]*libsignal.PublicKey, error) {
+	values := sealedSenderTrustRoots
+	if staging {
+		values = stagingTrustRoots
+	}
+	roots := make([]*libsignal.PublicKey, 0, len(values))
+	for i, b64 := range values {
 		raw, err := base64.StdEncoding.DecodeString(b64)
 		if err != nil {
+			for _, root := range roots {
+				root.Destroy()
+			}
 			return nil, fmt.Errorf("decode trust root %d: %w", i, err)
 		}
 		key, err := libsignal.DeserializePublicKey(raw)
 		if err != nil {
+			for _, root := range roots {
+				root.Destroy()
+			}
 			return nil, fmt.Errorf("deserialize trust root %d: %w", i, err)
 		}
 		roots = append(roots, key)

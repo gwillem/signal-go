@@ -418,3 +418,10 @@ func TestGlobalAccountAndScrubbedLog(t *testing.T) {
 		t.Fatal(g, p, err)
 	}
 }
+
+func TestStagingAccountIsolation(t *testing.T) {
+	dir := testDir(t)
+	if got := invoke(t, dir, "", "--service-environment", "staging", "-o", "json", "listAccounts"); got != "[]\n" {
+		t.Fatal("live account exposed in staging")
+	}
+}

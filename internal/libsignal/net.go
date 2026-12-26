@@ -8,6 +8,7 @@ import "C"
 import "unsafe"
 
 const (
+	EnvironmentStaging = 0
 	// EnvironmentProduction is Signal's production environment.
 	EnvironmentProduction = 1
 	// BuildVariantProduction is the production build variant.

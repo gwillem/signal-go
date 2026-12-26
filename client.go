@@ -38,6 +38,7 @@ const (
 
 // Client is the main entry point for interacting with Signal.
 type Client struct {
+	staging           bool
 	updatedNumber     atomic.Pointer[string]
 	ignoreAvatars     bool
 	receiveStories    bool
@@ -81,7 +82,7 @@ func (c *Client) initService() {
 		ReceiveStories: c.receiveStories, IgnoreAvatars: c.ignoreAvatars,
 		APIURL:        c.apiURL,
 		WSURL:         c.wsURL,
-		HTTPTransport: c.httpTransport,
+		HTTPTransport: c.routes(),
 		Store:         c.store,
 		Auth:          c.auth(),
 		LocalACI:      c.aci,
@@ -258,7 +259,7 @@ func (c *Client) Link(ctx context.Context, onQR func(uri string)) error {
 // to supply it in a second request before this device is registered.
 func (c *Client) LinkWithName(ctx context.Context, onQR func(string), name func() (string, error)) error {
 	cb := &linkCallbacks{onQR: onQR}
-	result, err := signalservice.RunProvisioning(ctx, c.provisioningURL, cb, c.httpTransport)
+	result, err := signalservice.RunProvisioning(ctx, c.provisioningURL, cb, c.routes())
 	if err != nil {
 		return fmt.Errorf("client: provisioning: %w", err)
 	}
@@ -278,7 +279,7 @@ func (c *Client) LinkWithName(ctx context.Context, onQR func(string), name func(
 	if label == "" {
 		label = c.deviceName
 	}
-	reg, err := signalservice.RegisterLinkedDevice(ctx, c.apiURL, result.Data, label, c.httpTransport)
+	reg, err := signalservice.RegisterLinkedDevice(ctx, c.apiURL, result.Data, label, c.routes())
 	if err != nil {
 		return fmt.Errorf("client: register device: %w", err)
 	}
@@ -331,7 +332,7 @@ func (c *Client) Register(
 	getCode func() (string, error),
 	getCaptcha func() (string, error),
 ) error {
-	reg, err := signalservice.RegisterPrimary(ctx, c.apiURL, number, transport, getCode, getCaptcha, c.httpTransport, c.logger)
+	reg, err := signalservice.RegisterPrimary(ctx, c.apiURL, number, transport, getCode, getCaptcha, c.routes(), c.logger)
 	if err != nil {
 		return fmt.Errorf("client: register: %w", err)
 	}
@@ -353,7 +354,7 @@ func (c *Client) RequestRegistration(ctx context.Context, number string, voice b
 			return "", fmt.Errorf("captcha required, use --captcha")
 		}
 		return strings.TrimPrefix(captcha, "signalcaptcha://"), nil
-	}, c.httpTransport, c.logger)
+	}, c.routes(), c.logger)
 }
 
 // VerifyRegistration completes a pending registration and stores credentials.
@@ -405,7 +406,7 @@ func (c *Client) finishRegistration(ctx context.Context, o signalservice.Registr
 		}
 		c.dbPath = info.path
 	}
-	reg, err := signalservice.FinishRegistration(ctx, c.apiURL, o, c.httpTransport, c.logger)
+	reg, err := signalservice.FinishRegistration(ctx, c.apiURL, o, c.routes(), c.logger)
 	if err != nil {
 		return err
 	}
@@ -716,7 +717,11 @@ func (c *Client) ensureCDSI() error {
 			c.cdsiErr = fmt.Errorf("client: init tokio: %w", c.cdsiErr)
 			return
 		}
-		c.connMgr, c.cdsiErr = libsignal.NewConnectionManager(libsignal.EnvironmentProduction, "signal-go")
+		environment := uint8(libsignal.EnvironmentProduction)
+		if c.staging {
+			environment = libsignal.EnvironmentStaging
+		}
+		c.connMgr, c.cdsiErr = libsignal.NewConnectionManager(environment, "signal-go")
 		if c.cdsiErr == nil && c.tlsProxy != nil {
 			c.cdsiErr = c.connMgr.SetTLSProxy(c.tlsProxy.host, c.tlsProxy.port)
 			if c.cdsiErr != nil {
@@ -1254,3 +1259,21 @@ func (lc *linkCallbacks) OnLinkURI(uri string) {
 
 // WithIgnoreAvatars leaves existing avatars unchanged during contact sync.
 func WithIgnoreAvatars(ignore bool) Option { return func(c *Client) { c.ignoreAvatars = ignore } }
+
+// WithStaging selects Signal's staging service. Use a separate data directory
+// for staging credentials. The CLI creates a staging subdirectory automatically.
+func WithStaging() Option {
+	return func(c *Client) {
+		c.staging = true
+		c.apiURL = signalservice.StagingAPI
+		c.wsURL = "wss://chat.staging.signal.org"
+		c.provisioningURL = c.wsURL + "/v1/websocket/provisioning/"
+	}
+}
+
+func (c *Client) routes() http.RoundTripper {
+	if c.staging {
+		return signalservice.StagingTransport{Base: c.httpTransport}
+	}
+	return c.httpTransport
+}

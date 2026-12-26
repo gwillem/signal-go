@@ -36,11 +36,11 @@ func (p GroupSecretParams) EncryptServiceID(id [17]byte) ([]byte, error) {
 
 // GroupPresentation keeps the credential context private while the caller
 // exchanges the serialized request for the service's expiring credential.
-func (p GroupSecretParams) GroupPresentation(aci [16]byte, key []byte, exchange func([]byte) ([]byte, error)) ([]byte, error) {
+func (p GroupSecretParams) GroupPresentation(params string, aci [16]byte, key []byte, exchange func([]byte) ([]byte, error)) ([]byte, error) {
 	if len(key) != 32 {
 		return nil, fmt.Errorf("expected 32-byte profile key")
 	}
-	server, err := GetSignalServerPublicParams()
+	server, err := NewServerPublicParamsFromBase64(params)
 	if err != nil {
 		return nil, err
 	}

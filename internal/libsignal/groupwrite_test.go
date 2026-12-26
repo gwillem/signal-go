@@ -27,7 +27,7 @@ func TestGroupWrite(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	called := false
-	_, err = p.GroupPresentation([16]byte{7}, make([]byte, 32), func(req []byte) ([]byte, error) { called = len(req) == 329; return []byte{1}, nil })
+	_, err = p.GroupPresentation(SignalServerPublicParams, [16]byte{7}, make([]byte, 32), func(req []byte) ([]byte, error) { called = len(req) == 329; return []byte{1}, nil })
 	if err == nil || !called {
 		t.Fatal("expected malformed response error", err)
 	}

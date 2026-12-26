@@ -218,7 +218,7 @@ func (s *Service) getAuthCredentialForToday(ctx context.Context) ([]byte, error)
 	}
 
 	// Receive (verify) the credential
-	serverParams, err := libsignal.GetSignalServerPublicParams()
+	serverParams, err := libsignal.NewServerPublicParamsFromBase64(groupServerParams(s.staging()))
 	if err != nil {
 		return nil, fmt.Errorf("get server public params: %w", err)
 	}
@@ -262,7 +262,7 @@ func (s *Service) groupRequest(ctx context.Context, secretParams libsignal.Group
 	}
 
 	// Create auth presentation
-	serverParams, err := libsignal.GetSignalServerPublicParams()
+	serverParams, err := libsignal.NewServerPublicParamsFromBase64(groupServerParams(s.staging()))
 	if err != nil {
 		return fmt.Errorf("get server public params: %w", err)
 	}

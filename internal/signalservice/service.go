@@ -84,6 +84,7 @@ func NewService(cfg ServiceConfig) *Service {
 	s.sender.getSenderCertificate = s.GetSenderCertificate
 
 	s.groupSender = &GroupSender{
+		staging:       s.staging(),
 		dataStore:     cfg.Store,
 		cryptoStore:   cfg.Store,
 		logger:        cfg.Logger,

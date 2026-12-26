@@ -207,3 +207,8 @@
 - The live daemon test again passed Unix and TCP RPC, HTTP send, styled SSE delivery, Java sender transcript and Java recipient checks. Native vet, race, Go 1.27.4 and emulated Linux ARM64 tests passed before the transport refactor.
 - Checked Android TlsProxySocketFactory and PushServiceSocket, plus libsignal proxy ownership. Shared a per-client transport across provisioning, REST, media, storage and WebSocket reconnects. Configured the corresponding proxy on the native connection manager. Added account aliases, log scrubbing and the send-log opt-out. Go has no persistent resend log.
 - Native suite passed including nested TLS over a local proxy, proxy parsing, native manager setup, log-file scrubbing and global option scope. No third-party proxy saw test account traffic.
+
+## 2026-12-26 · Staging isolation
+
+- Checked Android's staging build settings and libsignal environment and attestation constants. Separated the staging CLI store and selected staging chat, media, storage, SVR2, sealed sender trust roots, group parameters and native network environment.
+- Native suite passed including public parameter deserialization, endpoint mapping and isolation of a live account from staging listings. No staging registration or messages.

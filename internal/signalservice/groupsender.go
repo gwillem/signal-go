@@ -22,6 +22,7 @@ import (
 // operates against store interfaces and uses callbacks for HTTP operations
 // and cross-boundary Sender operations.
 type GroupSender struct {
+	staging           bool
 	nonUrgent         bool
 	storyDistribution string // Only set on the per-send copy for a story.
 	dataStore         groupSenderDataStore
@@ -425,7 +426,7 @@ func (gs *GroupSender) computeGroupSendToken(
 		return nil, fmt.Errorf("no endorsements available")
 	}
 
-	serverParams, err := libsignal.GetSignalServerPublicParams()
+	serverParams, err := libsignal.NewServerPublicParamsFromBase64(groupServerParams(gs.staging))
 	if err != nil {
 		return nil, fmt.Errorf("get server public params: %w", err)
 	}

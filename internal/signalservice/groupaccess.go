@@ -133,7 +133,7 @@ func (s *Service) groupMember(ctx context.Context, p libsignal.GroupSecretParams
 	if err != nil {
 		return nil, err
 	}
-	presentation, err := p.GroupPresentation(id, key, func(request []byte) ([]byte, error) {
+	presentation, err := p.GroupPresentation(groupServerParams(s.staging()), id, key, func(request []byte) ([]byte, error) {
 		path := fmt.Sprintf("/v1/profile/%s/%s/%x?credentialType=expiringProfileKey", aci, version, request)
 		data, status, err := s.transport.Get(ctx, path, &s.auth)
 		if err != nil {

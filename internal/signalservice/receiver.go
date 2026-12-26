@@ -25,6 +25,7 @@ import (
 // enrichment, and retry receipts. It is created by Service.ReceiveMessages and
 // operates against interfaces to enable testing with mocks.
 type Receiver struct {
+	staging           bool
 	replyToSync       func(context.Context, string, uint32, proto.SyncMessage_Request_Type) error
 	ignoreAvatars     bool
 	applyNumberChange func(*proto.SyncMessage_PniChangeNumber, string) error
@@ -94,7 +95,7 @@ func (s *Service) ReceiveMessages(ctx context.Context) iter.Seq2[Message, error]
 		defer conn.Close()
 		logf(s.logger, "connected, waiting for messages")
 
-		r := &Receiver{ignoreAvatars: s.ignoreAvatars,
+		r := &Receiver{staging: s.staging(), ignoreAvatars: s.ignoreAvatars,
 			applyNumberChange: s.applyNumberChange, replyToSync: s.replyToSync,
 			dataStore:   s.store,
 			cryptoStore: s.store,
@@ -492,7 +493,7 @@ func (r *Receiver) decryptSealedSender(ctx context.Context, content []byte, env 
 	}
 	defer cert.Destroy()
 
-	trustRoots, err := loadTrustRoots()
+	trustRoots, err := loadTrustRoots(r.staging)
 	if err != nil {
 		return nil, "", 0, nil, fmt.Errorf("load trust roots: %w", err)
 	}
