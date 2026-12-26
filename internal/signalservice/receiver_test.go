@@ -880,3 +880,5 @@ func TestServiceID(t *testing.T) {
 		t.Fatal("incorrect service address")
 	}
 }
+
+func (m *mockDataStore) SetMasterKey(key []byte) error { m.account.MasterKey = key; return nil }

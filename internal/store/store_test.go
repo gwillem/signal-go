@@ -733,3 +733,24 @@ func testLocalAddress(t *testing.T) *libsignal.Address {
 	t.Cleanup(addr.Destroy)
 	return addr
 }
+
+func TestLinkedMasterKeySync(t *testing.T) {
+	st := tempStore(t)
+	if err := st.SaveAccount(&Account{ACI: "example", Password: "retained"}); err != nil {
+		t.Fatal(err)
+	}
+	key, err := libsignal.StorageMasterKey("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = st.SetMasterKey(key); err != nil {
+		t.Fatal(err)
+	}
+	acct, err := st.LoadAccount()
+	if err != nil || acct.Password != "retained" || len(acct.MasterKey) != 32 || string(acct.MasterKey) != string(key) {
+		t.Fatal("storage key update failed")
+	}
+	if _, err := libsignal.StorageMasterKey("invalid"); err == nil {
+		t.Fatal("invalid entropy accepted")
+	}
+}

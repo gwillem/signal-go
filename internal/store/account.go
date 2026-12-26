@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -84,4 +85,14 @@ func AccountIdentifiers(path string) (string, string, error) {
 		return "", "", nil
 	}
 	return number, aci, err
+}
+
+// SetMasterKey updates just the linked-device storage key, preserving concurrent
+// changes to unrelated settings.
+func (s *Store) SetMasterKey(key []byte) error {
+	if len(key) != 32 {
+		return fmt.Errorf("invalid storage master key")
+	}
+	_, err := s.db.Exec("UPDATE account SET value=json_set(CAST(value AS TEXT),'$.masterKey',?) WHERE key=?", base64.StdEncoding.EncodeToString(key), accountKey)
+	return err
 }

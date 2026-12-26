@@ -28,6 +28,7 @@ type wsConn interface {
 
 // receiverDataStore is the data store interface needed by Receiver.
 type receiverDataStore interface {
+	SetMasterKey([]byte) error
 	GetContactByACI(string) (*store.Contact, error)
 	SaveContact(*store.Contact) error
 	SaveContacts([]*store.Contact) error

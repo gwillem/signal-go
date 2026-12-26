@@ -202,3 +202,19 @@ func (c *Client) SubmitRateLimitChallenge(ctx context.Context, challenge, captch
 	}
 	return c.service.SubmitRateLimitChallenge(ctx, challenge, captcha)
 }
+
+// SendContacts sends the contact list to linked devices.
+func (c *Client) SendContacts(ctx context.Context) error {
+	if c.service == nil {
+		return fmt.Errorf("client: not loaded")
+	}
+	return c.service.SendContacts(ctx)
+}
+
+// RequestSync requests contacts, block list, configuration and keys from the primary.
+func (c *Client) RequestSync(ctx context.Context) error {
+	if c.service == nil {
+		return fmt.Errorf("client: not loaded")
+	}
+	return c.service.RequestSync(ctx)
+}

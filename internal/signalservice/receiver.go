@@ -370,6 +370,22 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 			}
 		}
 
+		if r.localDeviceID == 1 {
+			return nil, nil
+		}
+		if keys := sm.GetKeys(); keys != nil && senderDevice == 1 {
+			master := keys.Master
+			if pool := keys.GetAccountEntropyPool(); pool != "" {
+				var err error
+				master, err = libsignal.StorageMasterKey(pool)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if len(master) > 0 {
+				return nil, r.dataStore.SetMasterKey(master)
+			}
+		}
 		// SyncMessage.Contacts: contact sync from primary device.
 		if contacts := sm.GetContacts(); contacts != nil {
 			if err := r.handleContactSync(ctx, contacts); err != nil {

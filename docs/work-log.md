@@ -71,3 +71,9 @@
 - The first live receive failed with an empty address. Compared the Android cipher and EnvelopeContentValidator against incoming envelopes. Current servers send binary ACI and PNI fields. Added binary ID handling to envelope, transcript and contact decoding, and reject foreign sync content. Updated a real libsignal decryption test to use the binary sender.
 - Fixed contact-stream length overflow, preserved profile keys during contact sync, decrypted device labels and removed request body and profile name logging.
 - Native tests passed. Sent text from Go to Java. Sent a file and text from Java to Go, then from Go to Java and its linked Go device. Both getAttachment on Java and the Go download yielded the original bytes. Live device listing showed the linked device name. Initial post-link group discovery reported a missing master key.
+
+## 2026-12-26 · Linked account sync
+
+- Android now derives its storage master key from an account entropy pool. Added libsignal derivation at link time and on key sync from the primary. The pool is discarded after derivation.
+- Added sendContacts with Android-compatible binary contact records and expanded sendSyncRequest to the four supported sync request types. Received contacts and a keys response from the Java primary. Verified that the Go account gained a storage key. The Java getAttachment output also matched the Go upload byte for byte.
+- Added contact stream and key persistence tests. Native tests passed.

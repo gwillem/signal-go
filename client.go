@@ -245,6 +245,13 @@ func (c *Client) LinkWithName(ctx context.Context, onQR func(string), name func(
 		return fmt.Errorf("client: provisioning: %w", err)
 	}
 	c.data = result.Data
+	if c.data.AccountEntropyPool != "" {
+		c.data.MasterKey, err = libsignal.StorageMasterKey(c.data.AccountEntropyPool)
+		if err != nil {
+			return err
+		}
+		c.data.AccountEntropyPool = ""
+	}
 
 	label, err := name()
 	if err != nil {

@@ -379,7 +379,9 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 	case "removeContact":
 		return empty(), c.RemoveContact(p.get("recipient"))
 	case "sendSyncRequest":
-		return empty(), c.SyncContacts(ctx)
+		return empty(), c.RequestSync(ctx)
+	case "sendContacts":
+		return empty(), c.SendContacts(ctx)
 	case "updateAccount":
 		var s client.AccountSettings
 		var sharing *bool

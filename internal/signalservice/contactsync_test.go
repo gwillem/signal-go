@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/gwillem/signal-go/internal/proto"
+	"github.com/gwillem/signal-go/internal/store"
 	pb "google.golang.org/protobuf/proto"
 )
 
@@ -109,5 +110,21 @@ func TestParseContactStream_WithAvatar(t *testing.T) {
 func TestContactLengthOverflow(t *testing.T) {
 	if _, err := parseContactStream(binary.AppendUvarint(nil, ^uint64(0))); err == nil {
 		t.Fatal("accepted oversized record")
+	}
+}
+
+func TestContactStreamRoundtrip(t *testing.T) {
+	const id = "00000000-0000-4000-8000-000000000001"
+	data, err := contactStream([]store.Contact{{ACI: id, Number: "+12025550123", Name: "Test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contacts, err := parseContactStream(data)
+	if err != nil || len(contacts) != 1 {
+		t.Fatal(err)
+	}
+	cd := contacts[0]
+	if serviceID(cd.AciBinary, "") != id || cd.GetName() != "Test" || cd.GetNumber() != "+12025550123" {
+		t.Fatal("incorrect contact")
 	}
 }

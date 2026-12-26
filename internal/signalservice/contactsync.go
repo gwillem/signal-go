@@ -5,6 +5,9 @@ import (
 	"encoding/binary"
 	"fmt"
 
+	"github.com/google/uuid"
+	"github.com/gwillem/signal-go/internal/store"
+
 	"github.com/gwillem/signal-go/internal/proto"
 	pb "google.golang.org/protobuf/proto"
 )
@@ -52,20 +55,67 @@ func parseContactStream(data []byte) ([]*proto.ContactDetails, error) {
 // requestContactSync sends a SyncMessage.Request{Type:CONTACTS} to our own
 // primary device (device 1) to trigger a contact sync response.
 func (s *Service) RequestContactSync(ctx context.Context) error {
-	reqType := proto.SyncMessage_Request_CONTACTS
-	content := &proto.Content{
-		SyncMessage: &proto.SyncMessage{
-			Request: &proto.SyncMessage_Request{
-				Type: &reqType,
-			},
-		},
-	}
+	return s.sendSync(ctx, &proto.SyncMessage{Request: &proto.SyncMessage_Request{Type: proto.SyncMessage_Request_CONTACTS.Enum()}})
+}
 
-	contentBytes, err := pb.Marshal(content)
+// RequestSync requests the data still supported by the Android protocol.
+// Groups V2 are discovered from storage, the old GROUPS type is reserved.
+func (s *Service) RequestSync(ctx context.Context) error {
+	for _, kind := range []proto.SyncMessage_Request_Type{proto.SyncMessage_Request_CONTACTS, proto.SyncMessage_Request_BLOCKED, proto.SyncMessage_Request_CONFIGURATION, proto.SyncMessage_Request_KEYS} {
+		if err := s.sendSync(ctx, &proto.SyncMessage{Request: &proto.SyncMessage_Request{Type: &kind}}); err != nil {
+			return fmt.Errorf("sync %s: %w", kind, err)
+		}
+	}
+	return nil
+}
+
+func (s *Service) sendSync(ctx context.Context, sync *proto.SyncMessage) error {
+	data, err := pb.Marshal(&proto.Content{SyncMessage: sync})
 	if err != nil {
-		return fmt.Errorf("contactsync: marshal content: %w", err)
+		return err
 	}
+	return s.sendEncryptedMessage(ctx, s.localACI, data)
+}
 
-	logf(s.logger, "requesting contact sync from primary device")
-	return s.sendEncryptedMessage(ctx, s.localACI, contentBytes)
+func contactStream(rows []store.Contact) ([]byte, error) {
+	var stream []byte
+	for _, row := range rows {
+		id, err := uuid.Parse(row.ACI)
+		if err != nil {
+			continue
+		}
+		cd := &proto.ContactDetails{AciBinary: id[:]}
+		if row.Number != "" {
+			cd.Number = &row.Number
+		}
+		if row.Name != "" {
+			cd.Name = &row.Name
+		}
+		data, err := pb.Marshal(cd)
+		if err != nil {
+			return nil, err
+		}
+		stream = binary.AppendUvarint(stream, uint64(len(data)))
+		stream = append(stream, data...)
+		if len(stream) > MaxAttachmentSize {
+			return nil, fmt.Errorf("contact stream too large")
+		}
+	}
+	return stream, nil
+}
+
+func (s *Service) SendContacts(ctx context.Context) error {
+	contacts, err := s.store.ListContacts()
+	if err != nil {
+		return err
+	}
+	stream, err := contactStream(contacts)
+	if err != nil || len(stream) == 0 {
+		return err
+	}
+	ptr, err := s.UploadAttachment(ctx, stream, "", "application/octet-stream")
+	if err != nil {
+		return err
+	}
+	return s.sendSync(ctx, &proto.SyncMessage{Contacts: &proto.SyncMessage_Contacts{Blob: ptr, Complete: pb.Bool(true)}})
 }
