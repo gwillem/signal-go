@@ -160,3 +160,8 @@
 
 - Matched Android SecureValueRecoveryV2, PinHashUtil, PinString, HmacSIV, Svr2Socket and AccountApi. Added setPin and removePin for primary accounts. The implementation uses libsignal for PIN key derivation, attestation, protected transport and account lock operations. Both production measurements match the current libsignal environment and Java LiveConfig.
 - Native tests with vet passed. Covered numeric and Unicode normalization, mock backup, expose and deletion, failed backup ordering, rejection of invalid attestation and linked-device restrictions. No live PIN or registration lock changes. Recovery of a previous account during registration remains separate.
+
+## 2026-12-26 · Locked registration
+
+- Added verify --pin using a server-issued challenge after a verified SMS or voice session. An incorrect PIN ends the attempt. Registration errors no longer echo lock credentials. Reused the verified profile access key and preserved the recovered master key.
+- Checked Android RegistrationApiV2 and SecureValueRecoveryV2. Added an offline authenticated record round trip and rejection test. Native suite passed. No live registration, PIN attempts or lock changes.

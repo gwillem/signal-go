@@ -24,6 +24,7 @@ type RegisterRequest struct {
 
 // AccountAttributes describes the account properties for registration.
 type AccountAttributes struct {
+	RegistrationLock               string       `json:"registrationLock,omitempty"`
 	RegistrationID                 int          `json:"registrationId"`
 	PNIRegistrationID              int          `json:"pniRegistrationId"`
 	Voice                          bool         `json:"voice"`

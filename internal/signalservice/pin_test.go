@@ -86,3 +86,17 @@ func TestSVR2Measurements(t *testing.T) {
 		}
 	}
 }
+
+func TestSVRRecoveryRecord(t *testing.T) {
+	key := [32]byte{1, 2, 3}
+	master := [32]byte{7, 8, 9}
+	record := signalcrypto.WrapSVRKey(key, master)
+	got, err := signalcrypto.UnwrapSVRKey(key, record)
+	if err != nil || got != master {
+		t.Fatal(err)
+	}
+	record[17] ^= 1
+	if got, err = signalcrypto.UnwrapSVRKey(key, record); err == nil || got != [32]byte{} {
+		t.Fatal("accepted altered record")
+	}
+}

@@ -12,17 +12,19 @@ import (
 	"slices"
 
 	"github.com/gwillem/signal-go/internal/libsignal"
+	"github.com/gwillem/signal-go/internal/signalcrypto"
 )
 
 // PrimaryRegistrationResult holds the output of a complete primary device registration.
 type PrimaryRegistrationResult struct {
-	ACI               string
-	PNI               string
-	Number            string
-	DeviceID          int // Always 1 for primary
-	Password          string
-	RegistrationID    int
-	PNIRegistrationID int
+	RecoveredMasterKey, ProfileKey []byte
+	ACI                            string
+	PNI                            string
+	Number                         string
+	DeviceID                       int // Always 1 for primary
+	Password                       string
+	RegistrationID                 int
+	PNIRegistrationID              int
 
 	// Identity key pairs (generated locally).
 	ACIIdentityKeyPrivate []byte
@@ -149,25 +151,29 @@ func RequestRegistration(ctx context.Context, apiURL, number, transport string, 
 
 // VerifyRegistration completes a previously requested verification session.
 func VerifyRegistration(ctx context.Context, apiURL, number, id, code string, tlsConf *tls.Config, logger *log.Logger) (*PrimaryRegistrationResult, error) {
-	t := NewTransport(apiURL, tlsConf, logger)
-	session := verificationSessionResponse{ID: id}
-	logf(logger, "submitting verification code")
-	submitReq := &submitVerificationCodeRequest{Code: code}
-	respBody, status, err := t.PutJSON(ctx, "/v1/verification/session/"+url.PathEscape(session.ID)+"/code", submitReq, nil)
-	if err != nil {
-		return nil, fmt.Errorf("primary registration: submit code: %w", err)
-	}
-	if status != http.StatusOK {
-		return nil, fmt.Errorf("primary registration: submit code: status %d: %s", status, respBody)
-	}
-	if err := json.Unmarshal(respBody, &session); err != nil {
-		return nil, fmt.Errorf("primary registration: unmarshal session: %w", err)
-	}
-	if !session.Verified {
-		return nil, fmt.Errorf("primary registration: session not verified after code submission")
-	}
-	logf(logger, "session verified")
+	return VerifyRegistrationWithPIN(ctx, apiURL, number, id, code, "", tlsConf, logger)
+}
 
+func verifySession(ctx context.Context, t *Transport, id, code string) error {
+	if id == "" || code == "" {
+		return fmt.Errorf("session and verification code required")
+	}
+	data, status, err := t.PutJSON(ctx, "/v1/verification/session/"+url.PathEscape(id)+"/code", &submitVerificationCodeRequest{Code: code}, nil)
+	if err != nil {
+		return fmt.Errorf("submit code: %w", err)
+	}
+	var metadata verificationSessionResponse
+	if (status != 200 && status != 409) || json.Unmarshal(data, &metadata) != nil || !metadata.Verified {
+		return fmt.Errorf("session not verified (status %d)", status)
+	}
+	return nil
+}
+
+func VerifyRegistrationWithPIN(ctx context.Context, apiURL, number, id, code, pin string, tlsConf *tls.Config, logger *log.Logger) (*PrimaryRegistrationResult, error) {
+	t := NewTransport(apiURL, tlsConf, logger)
+	if err := verifySession(ctx, t, id, code); err != nil {
+		return nil, err
+	}
 	// Step 5: Generate identity keys locally.
 	logf(logger, "generating identity keys")
 	aciIdentity, err := libsignal.GenerateIdentityKeyPair()
@@ -252,9 +258,15 @@ func VerifyRegistration(ctx context.Context, apiURL, number, id, code string, tl
 
 	logf(logger, "registering account")
 	discoverable := true
+	profileKey := GenerateProfileKey()
+	accessKey, err := signalcrypto.DeriveAccessKey(profileKey)
+	if err != nil {
+		return nil, err
+	}
 	regReq := &primaryRegistrationRequest{
-		SessionID: session.ID,
+		SessionID: id,
 		AccountAttributes: AccountAttributes{
+			UnidentifiedAccessKey:     base64.StdEncoding.EncodeToString(accessKey),
 			RegistrationID:            registrationID,
 			PNIRegistrationID:         pniRegistrationID,
 			Voice:                     true,
@@ -277,12 +289,21 @@ func VerifyRegistration(ctx context.Context, apiURL, number, id, code string, tl
 	}
 
 	// POST /v1/registration
-	respBody, status, err = t.PostJSON(ctx, "/v1/registration", regReq, &regAuth)
+	respBody, status, err := t.PostJSON(ctx, "/v1/registration", regReq, &regAuth)
+	var recovered []byte
+	if err == nil && status == http.StatusLocked {
+		svc := &Service{transport: t}
+		regReq.AccountAttributes.RegistrationLock, recovered, err = svc.recoverRegistrationLock(ctx, respBody, pin)
+		if err != nil {
+			return nil, err
+		}
+		respBody, status, err = t.PostJSON(ctx, "/v1/registration", regReq, &regAuth)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("primary registration: register: %w", err)
 	}
 	if status != http.StatusOK {
-		return nil, fmt.Errorf("primary registration: register: status %d: %s", status, respBody)
+		return nil, fmt.Errorf("primary registration: register: status %d", status)
 	}
 	var regResp primaryRegistrationResponse
 	if err := json.Unmarshal(respBody, &regResp); err != nil {
@@ -341,6 +362,7 @@ func VerifyRegistration(ctx context.Context, apiURL, number, id, code string, tl
 	}
 
 	return &PrimaryRegistrationResult{
+		ProfileKey: profileKey, RecoveredMasterKey: recovered,
 		ACI:                   regResp.UUID,
 		PNI:                   regResp.PNI,
 		Number:                regResp.Number,

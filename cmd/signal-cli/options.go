@@ -42,7 +42,7 @@ var commands = map[string]string{
 	"listDevices":                "",
 	"link":                       "name:n",
 	"register":                   "voice:v? captcha",
-	"verify":                     "",
+	"verify":                     "pin:p",
 	"updateAccount":              "device-name:n discoverable-by-number unrestricted-unidentified-sender number-sharing",
 	"updateProfile":              "name given-name family-name about about-emoji avatar remove-avatar?",
 	"updateContact":              "name given-name family-name",

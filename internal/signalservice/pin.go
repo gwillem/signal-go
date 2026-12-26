@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -171,4 +172,62 @@ func (s *Service) ChangePIN(ctx context.Context, value string, remove bool, lock
 		return fmt.Errorf("recovery data changed but registration lock update failed: %w", err)
 	}
 	return nil
+}
+
+// recoverRegistrationLock is called only after verified ownership and an
+// explicit registration-lock challenge. An incorrect PIN ends the attempt.
+func (s *Service) recoverRegistrationLock(ctx context.Context, challenge []byte, value string) (string, []byte, error) {
+	var data struct{ SVR2Credentials BasicAuth }
+	if err := json.Unmarshal(challenge, &data); err != nil {
+		return "", nil, errors.New("invalid registration lock challenge")
+	}
+	pin := signalcrypto.NormalizePIN(value)
+	defer clear(pin)
+	if len(pin) == 0 {
+		return "", nil, errors.New("registration lock PIN required")
+	}
+	auth := data.SVR2Credentials
+	if auth.Username == "" || auth.Password == "" {
+		return "", nil, errors.New("missing SVR2 credentials")
+	}
+	for _, measurement := range svrEnclaves {
+		enclave, err := hex.DecodeString(measurement)
+		if err != nil {
+			return "", nil, err
+		}
+		access, key, err := libsignal.SVR2PINKeys(pin, auth.Username, enclave)
+		if err != nil {
+			return "", nil, err
+		}
+		defer clear(access[:])
+		defer clear(key[:])
+		result, err := s.svrRequest(ctx, auth, enclave, &svr2.Request{Inner: &svr2.Request_Restore{Restore: &svr2.RestoreRequest{Pin: access[:]}}})
+		if errors.Is(err, errEnclaveRetired) {
+			continue
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		record := result.GetRestore()
+		switch record.GetStatus() {
+		case svr2.RestoreResponse_MISSING:
+			continue
+		case svr2.RestoreResponse_PIN_MISMATCH:
+			return "", nil, fmt.Errorf("incorrect PIN, %d attempts remaining", record.Tries)
+		case svr2.RestoreResponse_OK:
+			master, err := signalcrypto.UnwrapSVRKey(key, record.Data)
+			if err != nil {
+				return "", nil, err
+			}
+			defer clear(master[:])
+			token, err := libsignal.RegistrationLockToken(master)
+			if err != nil {
+				return "", nil, err
+			}
+			return hex.EncodeToString(token[:]), append([]byte(nil), master[:]...), nil
+		default:
+			return "", nil, errors.New("unexpected registration lock recovery response")
+		}
+	}
+	return "", nil, errors.New("no registration lock recovery data")
 }

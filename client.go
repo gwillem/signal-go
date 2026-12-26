@@ -3,6 +3,7 @@ package signal
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
 	"fmt"
@@ -345,10 +346,15 @@ func (c *Client) RequestRegistration(ctx context.Context, number string, voice b
 
 // VerifyRegistration completes a pending registration and stores credentials.
 func (c *Client) VerifyRegistration(ctx context.Context, number, id, code string) error {
+	return c.VerifyRegistrationWithPIN(ctx, number, id, code, "")
+}
+
+// VerifyRegistrationWithPIN handles a registration lock challenge when present.
+func (c *Client) VerifyRegistrationWithPIN(ctx context.Context, number, id, code, pin string) error {
 	if !isE164(number) || id == "" || code == "" {
 		return fmt.Errorf("account, session and verification code are required")
 	}
-	reg, err := signalservice.VerifyRegistration(ctx, c.apiURL, number, id, strings.ReplaceAll(code, "-", ""), c.tlsConfig, c.logger)
+	reg, err := signalservice.VerifyRegistrationWithPIN(ctx, c.apiURL, number, id, strings.ReplaceAll(code, "-", ""), pin, c.tlsConfig, c.logger)
 	if err != nil {
 		return err
 	}
@@ -400,9 +406,13 @@ func (c *Client) completeRegistration(ctx context.Context, number string, reg *s
 		ACIIdentityKeyPublic:  reg.ACIIdentityKeyPublic,
 		PNIIdentityKeyPrivate: reg.PNIIdentityKeyPrivate,
 		PNIIdentityKeyPublic:  reg.PNIIdentityKeyPublic,
-		ProfileKey:            signalservice.GenerateProfileKey(),
+		ProfileKey:            reg.ProfileKey,
 	}
-	if err := signalservice.InitPrimarySecrets(acct); err != nil {
+	if len(reg.RecoveredMasterKey) == 32 {
+		acct.MasterKey = reg.RecoveredMasterKey
+		acct.MediaRootBackupKey = make([]byte, 32)
+		rand.Read(acct.MediaRootBackupKey)
+	} else if err := signalservice.InitPrimarySecrets(acct); err != nil {
 		return fmt.Errorf("client: primary secrets: %w", err)
 	}
 	if err := c.store.SaveAccount(acct); err != nil {

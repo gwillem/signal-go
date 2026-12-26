@@ -93,7 +93,7 @@ func (s *Service) AddDevice(ctx context.Context, link string) error {
 	if err != nil {
 		return err
 	}
-	if len(acct.ProfileKey) != 32 || len(acct.ACIIdentityKeyPrivate) != 32 || len(acct.PNIIdentityKeyPrivate) != 32 || len(acct.ACIIdentityKeyPublic) != 33 || len(acct.PNIIdentityKeyPublic) != 33 || len(acct.MediaRootBackupKey) != 32 || len(acct.AccountEntropyPool) != 64 {
+	if len(acct.ProfileKey) != 32 || len(acct.ACIIdentityKeyPrivate) != 32 || len(acct.PNIIdentityKeyPrivate) != 32 || len(acct.ACIIdentityKeyPublic) != 33 || len(acct.PNIIdentityKeyPublic) != 33 || len(acct.MediaRootBackupKey) != 32 || len(acct.MasterKey) != 32 {
 		return errors.New("missing primary account keys")
 	}
 	cfg, err := s.store.Configuration()
@@ -115,6 +115,9 @@ func (s *Service) AddDevice(ctx context.Context, link string) error {
 		Number: &acct.Number, ProvisioningCode: &code.VerificationCode, ProfileKey: acct.ProfileKey,
 		ReadReceipts: cfg.ReadReceipts, ProvisioningVersion: pb.Uint32(uint32(proto.ProvisioningVersion_CURRENT)),
 		MasterKey: acct.MasterKey, AccountEntropyPool: &acct.AccountEntropyPool, MediaRootBackupKey: acct.MediaRootBackupKey,
+	}
+	if acct.AccountEntropyPool == "" {
+		msg.AccountEntropyPool = nil
 	}
 	plain, err := pb.Marshal(msg)
 	if err != nil {

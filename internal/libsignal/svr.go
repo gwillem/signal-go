@@ -83,3 +83,10 @@ func RegistrationLock(ctx context.Context, rt *TokioAsyncContext, manager *Conne
 		})
 	})
 }
+
+// RegistrationLockToken derives the token used by registration and number changes.
+func RegistrationLockToken(master [32]byte) ([32]byte, error) {
+	var out [32]byte
+	err := wrapError(C.signal_svr_key_derive_registration_lock((*C.SignalType_FixedArray32_uint8_t)(unsafe.Pointer(&out)), (*[32]C.uchar)(unsafe.Pointer(&master))))
+	return out, err
+}

@@ -540,7 +540,7 @@ func (a *app) registration(ctx context.Context, id, cmd string, p options) (resu
 	if err != nil {
 		return result{}, fmt.Errorf("run register first: %w", err)
 	}
-	if err = c.VerifyRegistration(ctx, id, string(session), p.get("recipient")); err != nil {
+	if err = c.VerifyRegistrationWithPIN(ctx, id, string(session), p.get("recipient"), p.get("pin")); err != nil {
 		return result{}, err
 	}
 	return empty(), os.Remove(path)
