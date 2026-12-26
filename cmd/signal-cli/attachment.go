@@ -76,7 +76,20 @@ func attach(ctx context.Context, c *client.Client, msg *proto.Content, p options
 			return err
 		}
 	}
-	for _, value := range p["attachment"] {
+	if p.has("preview-image") || p.has("quote-attachment") {
+		if err := attachPreviews(ctx, c, dm, p); err != nil {
+			return err
+		}
+	}
+	dims, hashes := p["attachment-dimensions"], p["attachment-blurhash"]
+	count := len(p["attachment"])
+	if len(dims) > count || len(hashes) > count {
+		return fmt.Errorf("more metadata values than attachments")
+	}
+	if p.yes("voice-note") && count == 0 {
+		return fmt.Errorf("voice note requires an audio attachment")
+	}
+	for i, value := range p["attachment"] {
 		data, name, kind, err := attachmentInput(value)
 		if err != nil {
 			return err
@@ -84,9 +97,36 @@ func attach(ctx context.Context, c *client.Client, msg *proto.Content, p options
 		if p.yes("view-once") && !strings.HasPrefix(kind, "image/") && !strings.HasPrefix(kind, "video/") {
 			return fmt.Errorf("view-once requires an image or video")
 		}
+		var dim, hash string
+		if i < len(dims) {
+			dim = dims[i]
+		}
+		if i < len(hashes) {
+			hash = hashes[i]
+		}
+		w, h, err := imageSize(data, dim)
+		if err != nil {
+			return err
+		}
+		if hash != "" && !validBlurHash(hash) {
+			return fmt.Errorf("invalid attachment BlurHash")
+		}
+		if p.yes("voice-note") && !strings.HasPrefix(kind, "audio/") {
+			return fmt.Errorf("voice note requires audio")
+		}
 		file, err := c.UploadAttachment(ctx, data, name, kind)
 		if err != nil {
 			return err
+		}
+		if w > 0 && h > 0 {
+			file.Width = &w
+			file.Height = &h
+		}
+		if hash != "" {
+			file.BlurHash = &hash
+		}
+		if p.yes("voice-note") {
+			file.Flags = pb.Uint32(file.GetFlags() | uint32(proto.AttachmentPointer_VOICE_MESSAGE))
 		}
 		dm.Attachments = append(dm.Attachments, file)
 		dm.RequiredProtocolVersion = pb.Uint32(max(dm.GetRequiredProtocolVersion(), uint32(proto.DataMessage_CDN_SELECTOR_ATTACHMENTS)))
@@ -137,6 +177,14 @@ func (acc *account) saveAttachment(ctx context.Context, ptr *proto.AttachmentPoi
 	return os.Rename(f.Name(), path)
 }
 func (acc *account) getAttachment(p options) (result, error) {
+	if p.has("recipient") == p.has("group-id") {
+		return result{}, fmt.Errorf("specify either --recipient or --group-id")
+	}
+	if p.has("group-id") {
+		if _, err := groupHex(p.get("group-id")); err != nil {
+			return result{}, err
+		}
+	}
 	if p.get("id") == "" {
 		return result{}, fmt.Errorf("attachment id required")
 	}

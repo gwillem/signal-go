@@ -280,8 +280,8 @@ func (s *Service) SendSealedMessage(ctx context.Context, destination string, msg
 // SendMultiRecipientMessage sends a multi-recipient sealed sender message (SSv2).
 // body is the MRM binary blob from SealedSenderMultiRecipientEncrypt.
 // groupSendToken is the full token for the Group-Send-Token header.
-func (s *Service) SendMultiRecipientMessage(ctx context.Context, body []byte, groupSendToken []byte, timestamp uint64, story bool) error {
-	path := fmt.Sprintf("/v1/messages/multi_recipient?ts=%d&online=false&urgent=%t&story=%t", timestamp, !story, story)
+func (s *Service) SendMultiRecipientMessage(ctx context.Context, body []byte, groupSendToken []byte, timestamp uint64, story, nonUrgent bool) error {
+	path := fmt.Sprintf("/v1/messages/multi_recipient?ts=%d&online=false&urgent=%t&story=%t", timestamp, !story && !nonUrgent, story)
 
 	headers := map[string]string{
 		"Content-Type": "application/vnd.signal-messenger.mrm",

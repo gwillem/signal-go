@@ -24,7 +24,7 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | sendContacts, sendSyncRequest | Binary contact records without avatars. Requests contacts, block lists, settings and keys. Group discovery uses storage. |
 | updateProfile, getAvatar | Names, about text, emoji, avatar upload and removal. Retrieve profile, contact and group avatars. Payment address editing missing. |
 | listGroups | Local records. Detailed queries refresh membership, admins, description and expiry. Includes pending and banned members, permissions, labels and active invite links. |
-| send | Direct, group, note to self, attachments, view once, editing, quoting, mentions, formatting and link preview text. Advanced media options incomplete. |
+| send | Direct, group, note to self, attachments, view once, editing, quoting, mentions, formatting link previews, private reply quotes, sticker and story contexts, voice notes, dimensions and BlurHash. End-session archives local sessions. Image detection covers PNG, JPEG and GIF. |
 | sendTyping, sendReceipt, sendReaction, remoteDelete | Structured messages. |
 | sendPollCreate, sendPollVote, sendPollTerminate, sendPinMessage, sendUnpinMessage, sendAdminDelete | Structured data messages. Server permission checks and every recipient combination have not been tested live. |
 | sendMessageRequestResponse, sendPaymentNotification | Sync responses and payment receipt payloads. |

@@ -123,6 +123,15 @@ func rpcOptions(method string, params object) (options, error) {
 	if method == "uploadStickerPack" && !strings.HasPrefix(p.get("recipient"), "data:") {
 		return nil, fmt.Errorf("use a zip data URI for RPC sticker packs")
 	}
+	if p.has("preview-image") && !strings.HasPrefix(p.get("preview-image"), "data:") {
+		return nil, fmt.Errorf("use a data URI for RPC preview images")
+	}
+	for _, v := range p["quote-attachment"] {
+		parts := strings.SplitN(v, ":", 3)
+		if len(parts) == 3 && parts[2] != "" && !strings.HasPrefix(parts[2], "data:") {
+			return nil, fmt.Errorf("use a data URI for RPC thumbnails")
+		}
+	}
 	if p.has("avatar") && !strings.HasPrefix(p.get("avatar"), "data:") {
 		return nil, fmt.Errorf("use a data URI for RPC avatar uploads")
 	}

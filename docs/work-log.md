@@ -171,3 +171,8 @@
 - Checked Android ChangeNumberRepository, AccountApiV2, RegistrationApiV2 and the Java AccountHelper. Added primary-only changes, verified sessions, per-device phone identity messages, shared device retries, staged keys and authenticated reconciliation. Applying an update writes the new account and its signed and Kyber pre-keys in a single transaction. Linked accounts accept updates only from the same account's primary device.
 - Native tests with vet passed. The mock service confirmed staged key persistence, correct per-device fields and recovery after a 503 without resubmitting a completed change. No live number changes. Full multi-device rotation and one-time PNI key replenishment remain unverified.
 - A comparison of the command registry against signal-cli.1.adoc found 57 of 57 names. The remaining flag and behavior differences are tracked separately.
+
+## 2026-12-26 · Message options
+
+- Compared the Java send command classes, ManagerImpl and Android message builder and protobuf. Added username targets, story contexts, quote group IDs, attachments and thumbnails, preview images, dimensions, BlurHash, voice notes, local end-session behavior and group urgency. RPC image inputs are restricted to data URIs.
+- Native suite passed including media metadata parsing, story and quote serialization, URI checks and end-session parsing. The number-change suite passed with vet.

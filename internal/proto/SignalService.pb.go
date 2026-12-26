@@ -4506,6 +4506,7 @@ type DataMessage_Quote struct {
 	BodyRanges      []*BodyRange                          `protobuf:"bytes,6,rep,name=bodyRanges" json:"bodyRanges,omitempty"`
 	Type            *DataMessage_Quote_Type               `protobuf:"varint,7,opt,name=type,enum=signalservice.DataMessage_Quote_Type" json:"type,omitempty"`
 	AuthorAciBinary []byte                                `protobuf:"bytes,8,opt,name=authorAciBinary" json:"authorAciBinary,omitempty"` // 16-byte UUID
+	GroupId         []byte                                `protobuf:"bytes,9,opt,name=groupId" json:"groupId,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -4585,6 +4586,13 @@ func (x *DataMessage_Quote) GetType() DataMessage_Quote_Type {
 func (x *DataMessage_Quote) GetAuthorAciBinary() []byte {
 	if x != nil {
 		return x.AuthorAciBinary
+	}
+	return nil
+}
+
+func (x *DataMessage_Quote) GetGroupId() []byte {
+	if x != nil {
+		return x.GroupId
 	}
 	return nil
 }
@@ -8644,7 +8652,7 @@ const file_internal_proto_SignalService_proto_rawDesc = "" +
 	"\aurgency\x18\x02 \x01(\x0e2).signalservice.CallMessage.Opaque.UrgencyR\aurgency\"0\n" +
 	"\aUrgency\x12\r\n" +
 	"\tDROPPABLE\x10\x00\x12\x16\n" +
-	"\x12HANDLE_IMMEDIATELY\x10\x01J\x04\b\x04\x10\x05J\x04\b\x06\x10\aJ\x04\b\b\x10\t\"\x8b.\n" +
+	"\x12HANDLE_IMMEDIATELY\x10\x01J\x04\b\x04\x10\x05J\x04\b\x06\x10\aJ\x04\b\b\x10\t\"\xa5.\n" +
 	"\vDataMessage\x12\x12\n" +
 	"\x04body\x18\x01 \x01(\tR\x04body\x12B\n" +
 	"\vattachments\x18\x02 \x03(\v2 .signalservice.AttachmentPointerR\vattachments\x127\n" +
@@ -8712,7 +8720,7 @@ const file_internal_proto_SignalService_proto_rawDesc = "" +
 	"\x04Type\x12\v\n" +
 	"\aREQUEST\x10\x00\x12\r\n" +
 	"\tACTIVATED\x10\x01B\x06\n" +
-	"\x04ItemJ\x06\b\xea\a\x10\xeb\aJ\x06\b\xeb\a\x10\xec\a\x1a\x84\x04\n" +
+	"\x04ItemJ\x06\b\xea\a\x10\xeb\aJ\x06\b\xeb\a\x10\xec\a\x1a\x9e\x04\n" +
 	"\x05Quote\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x1c\n" +
 	"\tauthorAci\x18\x05 \x01(\tR\tauthorAci\x12\x12\n" +
@@ -8722,7 +8730,8 @@ const file_internal_proto_SignalService_proto_rawDesc = "" +
 	"bodyRanges\x18\x06 \x03(\v2\x18.signalservice.BodyRangeR\n" +
 	"bodyRanges\x129\n" +
 	"\x04type\x18\a \x01(\x0e2%.signalservice.DataMessage.Quote.TypeR\x04type\x12(\n" +
-	"\x0fauthorAciBinary\x18\b \x01(\fR\x0fauthorAciBinary\x1a\x90\x01\n" +
+	"\x0fauthorAciBinary\x18\b \x01(\fR\x0fauthorAciBinary\x12\x18\n" +
+	"\agroupId\x18\t \x01(\fR\agroupId\x1a\x90\x01\n" +
 	"\x10QuotedAttachment\x12 \n" +
 	"\vcontentType\x18\x01 \x01(\tR\vcontentType\x12\x1a\n" +
 	"\bfileName\x18\x02 \x01(\tR\bfileName\x12>\n" +

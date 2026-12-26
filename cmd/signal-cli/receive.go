@@ -22,7 +22,7 @@ func uuidString(raw []byte, legacy string) string {
 }
 
 func attachmentObject(f *proto.AttachmentPointer) object {
-	return object{"contentType": f.GetContentType(), "filename": f.GetFileName(), "size": f.GetSize(), "id": attachmentID(f), "width": f.GetWidth(), "height": f.GetHeight(), "caption": f.GetCaption(), "uploadTimestamp": f.GetUploadTimestamp(), "isVoiceNote": f.GetFlags()&1 != 0}
+	return object{"contentType": f.GetContentType(), "filename": f.GetFileName(), "size": f.GetSize(), "id": attachmentID(f), "width": f.GetWidth(), "height": f.GetHeight(), "caption": f.GetCaption(), "uploadTimestamp": f.GetUploadTimestamp(), "isVoiceNote": f.GetFlags()&1 != 0, "blurHash": nullable(f.GetBlurHash())}
 }
 
 func envelope(c *client.Client, m client.Message) object {
@@ -61,6 +61,9 @@ func envelope(c *client.Client, m client.Message) object {
 		if m.GroupID != "" {
 			data["groupInfo"] = object{"groupId": groupBase64(m.GroupID), "groupName": m.GroupName, "type": "DELIVER"}
 		}
+		if story := dm.GetStoryContext(); story != nil {
+			data["storyContext"] = object{"authorUuid": uuidString(story.AuthorAciBinary, story.GetAuthorAci()), "sentTimestamp": story.GetSentTimestamp()}
+		}
 		if sticker := dm.GetSticker(); sticker != nil {
 			data["sticker"] = object{"packId": hex.EncodeToString(sticker.PackId), "stickerId": sticker.GetStickerId()}
 		}
@@ -73,7 +76,22 @@ func envelope(c *client.Client, m client.Message) object {
 		}
 		if q := dm.GetQuote(); q != nil {
 			data["quote"] = object{"id": q.GetId(), "authorUuid": uuidString(q.AuthorAciBinary, q.GetAuthorAci()), "text": q.GetText()}
-			addRanges(c, data["quote"].(object), q.BodyRanges)
+			quote := data["quote"].(object)
+			if len(q.GroupId) > 0 {
+				quote["groupId"] = groupBase64(hex.EncodeToString(q.GroupId))
+			}
+			if len(q.Attachments) > 0 {
+				files := []object{}
+				for _, item := range q.Attachments {
+					f := object{"contentType": item.GetContentType(), "filename": item.GetFileName()}
+					if item.Thumbnail != nil {
+						f["thumbnail"] = attachmentObject(item.Thumbnail)
+					}
+					files = append(files, f)
+				}
+				quote["attachments"] = files
+			}
+			addRanges(c, quote, q.BodyRanges)
 		}
 		if poll := dm.GetPollCreate(); poll != nil {
 			data["pollCreate"] = object{"question": poll.GetQuestion(), "allowMultiple": poll.GetAllowMultiple(), "options": poll.Options}
@@ -130,7 +148,17 @@ func processEvent(ctx context.Context, acc *account, p options, m client.Message
 	}
 	var warnings []error
 	if !p.yes("ignore-attachments") && !m.Data.GetIsViewOnce() {
-		files := m.Data.GetAttachments()
+		files := append([]*proto.AttachmentPointer(nil), m.Data.GetAttachments()...)
+		for _, q := range m.Data.GetQuote().GetAttachments() {
+			if q.Thumbnail != nil {
+				files = append(files, q.Thumbnail)
+			}
+		}
+		for _, preview := range m.Data.GetPreview() {
+			if preview.Image != nil {
+				files = append(files, preview.Image)
+			}
+		}
 		if file := m.Story.GetFileAttachment(); file != nil {
 			files = []*proto.AttachmentPointer{file}
 		}

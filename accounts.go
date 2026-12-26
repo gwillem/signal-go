@@ -383,3 +383,15 @@ func (c *Client) FinishChangeNumber(ctx context.Context, number, code, pin strin
 	}
 	return c.service.FinishChangeNumber(ctx, number, code, pin)
 }
+
+// EndSession archives local sessions without sending a message to the recipient.
+func (c *Client) EndSession(ctx context.Context, recipient string) error {
+	if c.store == nil {
+		return fmt.Errorf("client: not loaded")
+	}
+	id, err := c.ResolveRecipient(ctx, recipient)
+	if err != nil {
+		return err
+	}
+	return c.store.EndSessions(id)
+}

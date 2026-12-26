@@ -75,3 +75,20 @@ func (s *Store) ArchiveSession(address string, deviceID uint32) error {
 	}
 	return nil
 }
+
+// EndSessions removes the recipient's device sessions and sender-key sharing
+// records together. The next send establishes fresh sessions.
+func (s *Store) EndSessions(address string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec("DELETE FROM session WHERE address=?", address); err != nil {
+		return err
+	}
+	if _, err = tx.Exec("DELETE FROM sender_key_shared WHERE instr(address, ? || '.')=1", address); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

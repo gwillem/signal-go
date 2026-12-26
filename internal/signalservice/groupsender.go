@@ -22,6 +22,7 @@ import (
 // operates against store interfaces and uses callbacks for HTTP operations
 // and cross-boundary Sender operations.
 type GroupSender struct {
+	nonUrgent         bool
 	storyDistribution string // Only set on the per-send copy for a story.
 	dataStore         groupSenderDataStore
 	cryptoStore       cryptoStore
@@ -33,7 +34,7 @@ type GroupSender struct {
 	getPreKeys                func(ctx context.Context, recipient string, deviceID int) (*PreKeyResponse, error)
 	getSenderCertificate      func(ctx context.Context) ([]byte, error)
 	sendSealedHTTPMsg         func(ctx context.Context, destination string, msg *outgoingMessageList, accessKey []byte) error
-	sendMultiRecipientHTTPMsg func(ctx context.Context, body []byte, groupSendToken []byte, timestamp uint64, story bool) error
+	sendMultiRecipientHTTPMsg func(ctx context.Context, body []byte, groupSendToken []byte, timestamp uint64, story, nonUrgent bool) error
 	fetchGroupDetails         func(ctx context.Context, group *store.Group) error
 
 	// Callbacks for Sender operations.
@@ -399,7 +400,7 @@ func (gs *GroupSender) trySendMultiRecipient(
 	logf(gs.logger, "group send: MRM blob size=%d for %d addresses", len(mrmBlob), len(allAddrs))
 
 	// Send via multi_recipient endpoint.
-	return gs.sendMultiRecipientHTTPMsg(ctx, mrmBlob, groupSendToken, timestamp, gs.storyDistribution != "")
+	return gs.sendMultiRecipientHTTPMsg(ctx, mrmBlob, groupSendToken, timestamp, gs.storyDistribution != "", gs.nonUrgent)
 }
 
 // endorsementsExpired returns true if the group's endorsements are missing or expired.
@@ -598,7 +599,7 @@ func (gs *GroupSender) trySendGroupSealed(ctx context.Context, recipient string,
 		Destination: recipient,
 		Timestamp:   timestamp,
 		Messages:    messages,
-		Urgent:      true,
+		Urgent:      !gs.nonUrgent,
 	}
 
 	return gs.sendSealedHTTPMsg(ctx, recipient, msgList, accessKey)

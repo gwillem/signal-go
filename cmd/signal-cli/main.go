@@ -170,7 +170,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	case "receive":
 		err = a.receive(ctx, p, out, stderr, asJSON)
 	default:
-		if cmd == "send" {
+		if cmd == "send" && !p.yes("end-session") {
 			if p.has("message") && p.yes("message-from-stdin") {
 				return fail(errors.New("specify only one message source"))
 			}

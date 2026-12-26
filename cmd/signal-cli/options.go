@@ -55,19 +55,19 @@ var commands = map[string]string{
 	"submitRateLimitChallenge":   "challenge captcha",
 	"sendSyncRequest":            "",
 	"sendContacts":               "",
-	"send":                       targets + " username:u+ attachment:a+ sticker view-once? message:m message-from-stdin? mention+ text-style+ quote-mention+ quote-text-style+ timestamp edit-timestamp no-urgent? quote-timestamp quote-author quote-message preview-url preview-title preview-description",
-	"sendReaction":               targets + " emoji:e target-author:a target-timestamp:t remove:r?",
+	"send":                       targets + " username:u+ attachment:a+ sticker view-once? message:m message-from-stdin? mention+ text-style+ quote-mention+ quote-text-style+ timestamp edit-timestamp no-urgent? quote-timestamp quote-author quote-message preview-url preview-title preview-description attachment-blurhash+ attachment-dimensions+ end-session:e? preview-image quote-attachment+ quote-group-id story-author story-timestamp voice-note?",
+	"sendReaction":               targets + " emoji:e target-author:a target-timestamp:t remove:r? username:u+ story?",
 	"sendStory":                  "attachment:a group-id:g no-replies?",
 	"sendTyping":                 "group-id:g stop:s?",
-	"sendReceipt":                "target-timestamp:t+ type",
-	"remoteDelete":               "group-id:g+ target-timestamp:t",
-	"sendPollCreate":             targets + " question:q option:o+ no-multi?",
-	"sendPollVote":               targets + " poll-author poll-timestamp option:o+ vote-count",
-	"sendPollTerminate":          targets + " poll-timestamp",
-	"sendPinMessage":             targets + " target-author:a target-timestamp:t pin-duration:d",
-	"sendUnpinMessage":           targets + " target-author:a target-timestamp:t",
-	"sendAdminDelete":            "group-id:g target-author:a target-timestamp:t",
-	"sendMessageRequestResponse": "group-id:g type",
+	"sendReceipt":                "target-timestamp:t+ type username:u+",
+	"remoteDelete":               "group-id:g+ target-timestamp:t username:u+ note-to-self?",
+	"sendPollCreate":             targets + " question:q option:o+ no-multi? username:u+",
+	"sendPollVote":               targets + " poll-author poll-timestamp option:o+ vote-count username:u+",
+	"sendPollTerminate":          targets + " poll-timestamp username:u+",
+	"sendPinMessage":             targets + " target-author:a target-timestamp:t pin-duration:d username:u+ story?",
+	"sendUnpinMessage":           targets + " target-author:a target-timestamp:t username:u+ story?",
+	"sendAdminDelete":            "group-id:g target-author:a target-timestamp:t story? notify-self?",
+	"sendMessageRequestResponse": "group-id:g type username:u+",
 	"sendPaymentNotification":    "receipt note",
 	"receive":                    receiveOpts + " timeout:t max-messages",
 	"daemon":                     receiveOpts + " socket* tcp* http* receive-mode no-receive-stdout? sse-keepalive-interval",
@@ -151,6 +151,9 @@ func parse(args []string) (options, string, options, error) {
 		if name == "--deviceId" {
 			name = "--device-id"
 		}
+		if name == "--endsession" {
+			name = "--end-session"
+		}
 		if name == "--group" {
 			name = "--group-id"
 		}
@@ -201,10 +204,14 @@ func parse(args []string) (options, string, options, error) {
 func validateArgs(cmd string, p options) error {
 	n := len(p["recipient"])
 	switch cmd {
-	case "startChangeNumber", "finishChangeNumber", "setPin", "uploadStickerPack", "trust", "verify", "updateContact", "removeContact", "sendReceipt",
+	case "startChangeNumber", "finishChangeNumber", "setPin", "uploadStickerPack", "trust", "verify", "updateContact", "removeContact",
 		"sendPaymentNotification":
 		if n != 1 {
 			return fmt.Errorf("%s needs exactly one argument", cmd)
+		}
+	case "sendReceipt":
+		if n+len(p["username"]) != 1 {
+			return fmt.Errorf("sendReceipt needs one recipient")
 		}
 	case "getAttachment":
 		if n > 1 {

@@ -64,7 +64,7 @@ func makeContent(cmd string, p options, resolve func(string) (string, error)) (*
 			}
 			content = &proto.Content{EditMessage: &proto.EditMessage{TargetSentTimestamp: &target, DataMessage: dm}}
 		}
-		if p.has("quote-timestamp") || p.has("quote-author") || p.has("quote-message") || p.has("quote-mention") || p.has("quote-text-style") {
+		if p.has("quote-attachment") || p.has("quote-group-id") || p.has("quote-timestamp") || p.has("quote-author") || p.has("quote-message") || p.has("quote-mention") || p.has("quote-text-style") {
 			ts, err := positive(p.get("quote-timestamp"))
 			if err != nil {
 				return nil, err
@@ -79,7 +79,25 @@ func makeContent(cmd string, p options, resolve func(string) (string, error)) (*
 			}
 			dm.Quote = &proto.DataMessage_Quote{BodyRanges: quoted, Id: &ts, AuthorAciBinary: aci, Text: pb.String(p.get("quote-message"))}
 		}
-		if p.has("preview-url") || p.has("preview-title") || p.has("preview-description") {
+		if p.has("quote-group-id") {
+			group, err := base64.StdEncoding.DecodeString(p.get("quote-group-id"))
+			if err != nil || len(group) != 32 {
+				return nil, errors.New("invalid quote group")
+			}
+			dm.Quote.GroupId = group
+		}
+		if p.has("story-author") || p.has("story-timestamp") {
+			id, err := author("story-author")
+			if err != nil {
+				return nil, err
+			}
+			ts, err := positive(p.get("story-timestamp"))
+			if err != nil {
+				return nil, err
+			}
+			dm.StoryContext = &proto.DataMessage_StoryContext{AuthorAciBinary: id, SentTimestamp: &ts}
+		}
+		if p.has("preview-image") || p.has("preview-url") || p.has("preview-title") || p.has("preview-description") {
 			if p.get("preview-url") == "" || p.get("preview-title") == "" {
 				return nil, errors.New("preview URL and title required")
 			}
@@ -124,6 +142,9 @@ func makeContent(cmd string, p options, resolve func(string) (string, error)) (*
 		aci, err := author("target-author")
 		if err != nil {
 			return nil, err
+		}
+		if p.yes("story") {
+			dm.StoryContext = &proto.DataMessage_StoryContext{AuthorAciBinary: aci, SentTimestamp: &target}
 		}
 		switch cmd {
 		case "sendReaction":
@@ -240,6 +261,28 @@ func send(ctx context.Context, c *client.Client, cmd string, p options) (result,
 		}
 		return c.ResolveRecipient(ctx, s)
 	}
+	if cmd == "send" && p.yes("end-session") {
+		if p.has("timestamp") || p.has("group-id") || p.yes("note-to-self") {
+			return result{}, errors.New("end-session requires direct recipients and no timestamp")
+		}
+		for _, user := range p["username"] {
+			p["recipient"] = append(p["recipient"], usernameTarget(user))
+		}
+		for _, recipient := range p["recipient"] {
+			if err := c.EndSession(ctx, recipient); err != nil {
+				return result{}, err
+			}
+		}
+		return empty(), nil
+	}
+	if p.has("timestamp") && (timestamp >= uint64(time.Now().UnixMilli()) || p.has("edit-timestamp")) {
+		return result{}, errors.New("timestamp must be in the past and cannot be used with an edit")
+	}
+	if cmd == "sendMessageRequestResponse" {
+		for _, user := range p["username"] {
+			p["recipient"] = append(p["recipient"], usernameTarget(user))
+		}
+	}
 	msg, err := makeContent(cmd, p, resolve)
 	if err != nil {
 		return result{}, err
@@ -257,7 +300,7 @@ func send(ctx context.Context, c *client.Client, cmd string, p options) (result,
 		targets = append(targets, destination{id: id, group: g})
 	}
 	for _, user := range p["username"] {
-		id, err := resolve("u:" + user)
+		id, err := resolve(usernameTarget(user))
 		if err != nil {
 			return result{}, err
 		}
@@ -306,4 +349,11 @@ func send(ctx context.Context, c *client.Client, cmd string, p options) (result,
 		rows = append(rows, row)
 	}
 	return result{object{"timestamp": timestamp, "results": rows}, fmt.Sprintln(timestamp)}, errors.Join(failures...)
+}
+
+func usernameTarget(user string) string {
+	if strings.HasPrefix(user, "https://signal.me/#eu/") || strings.HasPrefix(user, "u:") {
+		return user
+	}
+	return "u:" + user
 }

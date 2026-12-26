@@ -53,7 +53,9 @@ func (s *Service) SendContent(ctx context.Context, target string, group bool, co
 	}
 	msg := pb.Clone(content).(*proto.Content)
 	if group {
-		return s.groupSender.sendGroupContent(ctx, target, msg, timestamp)
+		gs := *s.groupSender
+		gs.nonUrgent = noUrgent || msg.TypingMessage != nil
+		return gs.sendGroupContent(ctx, target, msg, timestamp)
 	}
 	snd := *s.sender
 	needsSync := s.localDeviceID > 1

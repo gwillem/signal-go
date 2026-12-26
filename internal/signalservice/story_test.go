@@ -38,7 +38,7 @@ func TestStoryHTTP(t *testing.T) {
 	}))
 	defer server.Close()
 	s := &Service{transport: NewTransport(server.URL, nil, nil)}
-	if err := s.SendMultiRecipientMessage(t.Context(), nil, []byte("token"), 7, true); err != nil {
+	if err := s.SendMultiRecipientMessage(t.Context(), nil, []byte("token"), 7, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SendSealedMessage(t.Context(), "id", &outgoingMessageList{story: true}, []byte("key")); err != nil {
