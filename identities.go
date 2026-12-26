@@ -2,6 +2,7 @@ package signal
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -73,6 +74,21 @@ func (c *Client) Identities(address string) ([]Identity, error) {
 // TrustIdentity checks a safety number, a hex-encoded public key or the
 // peer's QR payload. Accepting a key without verification requires trustAll.
 func (c *Client) TrustIdentity(recipient, code string, trustAll bool) error {
+	return c.trustIdentity(recipient, code, trustAll, nil)
+}
+
+// TrustIdentityAndSync applies the same local check as TrustIdentity, then
+// sends a padded null message to the peer and a verification sync to other
+// devices. A delivery failure leaves the local decision in effect.
+func (c *Client) TrustIdentityAndSync(ctx context.Context, recipient, code string, trustAll bool) error {
+	return c.trustIdentity(recipient, code, trustAll, func(id Identity) {
+		if err := c.service.SyncVerification(ctx, id.Address, id.Key, !trustAll || id.TrustLevel == "TRUSTED_VERIFIED"); err != nil {
+			logf(c.logger, "identity verification sync failed: %v", err)
+		}
+	})
+}
+
+func (c *Client) trustIdentity(recipient, code string, trustAll bool, sync func(Identity)) error {
 	code = strings.ReplaceAll(code, " ", "")
 	if recipient == "" || (code != "") == trustAll {
 		return fmt.Errorf("specify one recipient and exactly one verification mode")
@@ -106,5 +122,11 @@ func (c *Client) TrustIdentity(recipient, code string, trustAll bool) error {
 			return fmt.Errorf("verification code does not match stored identity")
 		}
 	}
-	return c.store.TrustIdentity(id.Address, id.Key, !trustAll)
+	if err := c.store.TrustIdentity(id.Address, id.Key, !trustAll); err != nil {
+		return err
+	}
+	if sync != nil {
+		sync(id)
+	}
+	return nil
 }

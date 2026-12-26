@@ -899,3 +899,5 @@ func (m *mockDataStore) UpdateConfiguration(store.Configuration) error { return 
 func (m *mockDataStore) SaveStickerPack(store.StickerPack) error { return nil }
 
 func (m *mockDataStore) SaveContactTimer(string, uint32, uint32) error { return nil }
+
+func (m *mockDataStore) ApplyIdentityTrust(string, []byte, int) error { return nil }

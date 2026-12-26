@@ -18,7 +18,7 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | unregister, deleteLocalAccountData | Registration guard and explicit override. Server deletion and unregistration have no live destructive tests. |
 | listDevices, updateDevice, removeDevice, addDevice | Primary-side v1 device links.  Linked device names, IDs, last seen, rename and primary-only removal. Creation time may be zero for encrypted values. |
 | updateAccount, updateConfiguration | Device name and selected privacy and messaging preferences. Username reservation, confirmation, share links and deletion. Remote username changes untested. |
-| listIdentities, trust | Version 2 safety numbers, serialized public keys, QR comparison and local verification status. No verification sync. |
+| listIdentities, trust | Version 2 safety numbers, serialized public keys, QR comparison and verification sync for matching ACI keys. The CLI sends a padded null message to the peer. Local trust takes effect even if sync fails. |
 | getUserStatus, submitRateLimitChallenge | Phone discovery, username and username link lookup, CAPTCHA submission. |
 | listContacts, updateContact, removeContact, block, unblock | Names, nicknames, notes, hiding, local removal, forgetting, synchronized blocking and versioned timers. Profile details and internal flags are partial. |
 | sendContacts, sendSyncRequest | Binary contact records with inline avatars and timers. Requests contacts, block lists, settings and keys. Primary devices respond to linked-device requests, including installed stickers. Group discovery uses storage. |

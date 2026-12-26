@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"math/big"
 	"slices"
 	"strings"
 	"time"
@@ -58,34 +59,34 @@ func (snd *Sender) resetSession(ctx context.Context, requesterACI string, reques
 // sendNullMessageWithDevices sends a NullMessage starting with the given device list.
 // Used for retry receipt handling where we know some devices upfront.
 func (snd *Sender) sendNullMessageWithDevices(ctx context.Context, recipient string, initialDevices []int) error {
-	contentBytes, err := makeNullMessageContent()
+	null, err := paddedNullMessage()
 	if err != nil {
 		return err
 	}
-	return snd.sendEncryptedMessageWithDevices(ctx, recipient, initialDevices, contentBytes)
+	contentBytes, err := pb.Marshal(&proto.Content{NullMessage: null})
+	if err != nil {
+		return err
+	}
+	sender := *snd
+	sender.implicit = true
+	sender.nonUrgent = true
+	return sender.sendEncryptedMessageWithDevices(ctx, recipient, initialDevices, contentBytes)
 }
 
-// nullMessagePaddingSize matches Signal-Android's NullMessage padding length
-// (PushServiceSocket.java / NullMessage).
-const nullMessagePaddingSize = 140
-
-// makeNullMessageContent creates a serialized NullMessage with random padding.
-func makeNullMessageContent() ([]byte, error) {
-	padding := make([]byte, nullMessagePaddingSize)
-	if _, err := rand.Read(padding); err != nil {
-		return nil, fmt.Errorf("null message: random padding: %w", err)
-	}
-
-	content := &proto.Content{
-		NullMessage: &proto.NullMessage{
-			Padding: padding,
-		},
-	}
-	contentBytes, err := pb.Marshal(content)
+// SignalServiceMessageSender pads null messages with a serialized data
+// message containing 1 to 140 random bytes encoded as base64.
+func paddedNullMessage() (*proto.NullMessage, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(140))
 	if err != nil {
-		return nil, fmt.Errorf("null message: marshal: %w", err)
+		return nil, err
 	}
-	return contentBytes, nil
+	padding := make([]byte, n.Int64()+1)
+	rand.Read(padding)
+	body, err := pb.Marshal(&proto.DataMessage{Body: pb.String(base64.StdEncoding.EncodeToString(padding))})
+	if err != nil {
+		return nil, err
+	}
+	return &proto.NullMessage{Padding: body}, nil
 }
 
 // prepareSendDevices resolves the device list for a recipient, filtering out

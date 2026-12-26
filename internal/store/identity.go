@@ -181,3 +181,13 @@ func (s *Store) IsTrustedIdentity(address *libsignal.Address, key *libsignal.Pub
 	changed, err := s.saveIdentity(name, raw)
 	return err == nil && !changed && s.trustPolicy != "never", err
 }
+
+// ApplyIdentityTrust applies a linked device's decision only to the same
+// public key. An absent or replaced key makes the sync obsolete.
+func (s *Store) ApplyIdentityTrust(aci string, key []byte, level int) error {
+	if level != Trusted && level != Verified && level != Untrusted {
+		return errors.New("invalid trust level")
+	}
+	_, err := s.db.Exec("UPDATE identity SET trust=? WHERE address=? AND public_key=?", level, aci, key)
+	return err
+}

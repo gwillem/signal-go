@@ -243,3 +243,8 @@
 
 - Checked Android GroupsV2Operations and Java GroupHelper and GroupV2Helper. Updating a pending group first promotes the local invitation with the correct ACI or PNI presentation. A subsequent edit uses the refreshed revision. Quitting revokes the encrypted invitation without accepting.
 - Tested ACI precedence, PNI selection, unrelated invitations, both promotion fields and round-trip decryption of the declined invitation in the tagged native suite. No live invitation changes.
+
+## 2026-12-26 · Verification sync
+
+- Checked Android SignalServiceMessageSender and IdentityUtil plus Java IdentityHelper and IdentityKeyStore. CLI verification now sends a padded null message to the peer and sends the key and state only to other account devices. Shared the Android padding format with retry resets. Kept TrustIdentity local for Go callers.
+- Restricted incoming changes to authenticated same-account syncs for another device and a matching stored key. Added tests for padding, key separation, state transitions, stale keys, self-verification and persistence after an offline delivery failure. The tagged suite with vet passed. No live trust decisions changed.

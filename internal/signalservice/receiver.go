@@ -398,6 +398,12 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (result *Mes
 		if senderACI == "" || senderACI != r.localACI {
 			return nil, fmt.Errorf("sync message from a different account")
 		}
+		if verified := sm.GetVerified(); verified != nil {
+			if senderDevice == 0 || int(senderDevice) == r.localDeviceID {
+				return nil, fmt.Errorf("invalid verification sync device")
+			}
+			return nil, r.applyVerification(verified)
+		}
 		if req := sm.GetRequest(); req != nil && r.replyToSync != nil {
 			return nil, r.replyToSync(ctx, senderACI, senderDevice, req.GetType())
 		}

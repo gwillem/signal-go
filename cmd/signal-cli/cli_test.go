@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	client "github.com/gwillem/signal-go"
 	"github.com/gwillem/signal-go/internal/libsignal"
 	"github.com/gwillem/signal-go/internal/store"
 )
@@ -270,7 +271,23 @@ func TestVerifyStoredIdentity(t *testing.T) {
 	if run(t.Context(), []string{"-d", dir, "trust", peer, "-v", strings.Repeat("9", 60)}, nil, io.Discard, io.Discard) == 0 {
 		t.Fatal("accepted wrong code")
 	}
-	invoke(t, dir, "", "trust", peer, "-v", code)
+	// Exercise the real CLI handler with a local, unavailable pre-key server.
+	// An undeliverable sync must not undo the local verification.
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	a := &app{dir: dir, proxy: client.WithAPIURL(server.URL)}
+	defer a.close()
+	trust := func(args ...string) {
+		t.Helper()
+		_, cmd, params, err := parse(append([]string{"trust", peer}, args...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.execute(t.Context(), "", cmd, params); err != nil {
+			t.Fatal(err)
+		}
+	}
+	trust("-v", code)
 	raw, err := pub.Serialize()
 	if err != nil {
 		t.Fatal(err)
@@ -297,7 +314,7 @@ func TestVerifyStoredIdentity(t *testing.T) {
 	if read()["trustLevel"] != "UNTRUSTED" {
 		t.Fatal("trusted replacement")
 	}
-	invoke(t, dir, "", "trust", peer, "-a")
+	trust("-a")
 	if ok, err := st.IsTrustedIdentity(addr, next, 0); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
