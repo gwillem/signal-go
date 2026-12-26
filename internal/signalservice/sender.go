@@ -18,12 +18,13 @@ import (
 // Sender handles encrypting and delivering Signal messages. It operates
 // against store interfaces and uses callbacks for HTTP operations.
 type Sender struct {
-	dataStore     senderDataStore
-	cryptoStore   senderCryptoStore
-	logger        *log.Logger
-	debugDir      string
-	localACI      string
-	localDeviceID int
+	online, nonUrgent, implicit bool
+	dataStore                   senderDataStore
+	cryptoStore                 senderCryptoStore
+	logger                      *log.Logger
+	debugDir                    string
+	localACI                    string
+	localDeviceID               int
 
 	// Callbacks for HTTP operations (provided by Service).
 	getPreKeys           func(ctx context.Context, recipient string, deviceID int) (*PreKeyResponse, error)
@@ -35,31 +36,23 @@ type Sender struct {
 // buildDataMessageContent builds a Content protobuf containing a DataMessage with the given
 // text, timestamp, profile key, and optionally a PNI signature. Returns the marshalled bytes.
 func (snd *Sender) buildDataMessageContent(text string, timestamp uint64) ([]byte, error) {
+	content := &proto.Content{DataMessage: &proto.DataMessage{Body: &text}}
+	if err := snd.prepareMessage(content, timestamp); err != nil {
+		return nil, err
+	}
+	return pb.Marshal(content)
+}
+
+func (snd *Sender) prepareMessage(content *proto.Content, timestamp uint64) error {
 	acct, err := snd.dataStore.LoadAccount()
 	if err != nil {
-		return nil, fmt.Errorf("sender: load account: %w", err)
+		return fmt.Errorf("sender: load account: %w", err)
 	}
-
-	expireTimer := uint32(0)
-	requiredProtocolVersion := uint32(0)
-	expireTimerVersion := uint32(1)
-
-	dm := &proto.DataMessage{
-		Body:                    &text,
-		Timestamp:               &timestamp,
-		ExpireTimer:             &expireTimer,
-		RequiredProtocolVersion: &requiredProtocolVersion,
-		ExpireTimerVersion:      &expireTimerVersion,
+	if acct == nil {
+		prepareData(dataMessage(content), timestamp, nil)
+		return nil
 	}
-
-	if acct != nil && len(acct.ProfileKey) > 0 {
-		dm.ProfileKey = acct.ProfileKey
-	}
-
-	content := &proto.Content{
-		DataMessage: dm,
-	}
-
+	prepareData(dataMessage(content), timestamp, acct.ProfileKey)
 	// Include PNI signature to help recipients link our ACI and PNI identities.
 	pniSig, err := snd.createPniSignatureMessage(acct)
 	if err != nil {
@@ -69,7 +62,7 @@ func (snd *Sender) buildDataMessageContent(text string, timestamp uint64) ([]byt
 		logf(snd.logger, "sender: including PNI signature in message")
 	}
 
-	return pb.Marshal(content)
+	return nil
 }
 
 func (snd *Sender) sendTextMessage(ctx context.Context, recipient string, text string) error {
@@ -299,7 +292,7 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 		usmc, err := libsignal.NewUnidentifiedSenderMessageContent(
 			ciphertext,
 			senderCert,
-			libsignal.ContentHintResendable,
+			snd.contentHint(),
 			nil, // no group ID for 1:1 messages
 		)
 		ciphertext.Destroy()
@@ -331,7 +324,8 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 		Destination: recipient,
 		Timestamp:   timestamp,
 		Messages:    messages,
-		Urgent:      true,
+		Urgent:      !snd.nonUrgent,
+		Online:      snd.online,
 	}
 
 	logf(snd.logger, "sealed sender: sending to %s (%d devices)", recipient, len(messages))

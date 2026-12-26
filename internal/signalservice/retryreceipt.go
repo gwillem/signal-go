@@ -298,7 +298,8 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 		Destination: recipient,
 		Timestamp:   timestamp,
 		Messages:    messages,
-		Urgent:      true,
+		Urgent:      !snd.nonUrgent,
+		Online:      snd.online,
 	}
 
 	// Log outgoing message details for debugging.

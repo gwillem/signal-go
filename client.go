@@ -658,6 +658,23 @@ func (c *Client) Receive(ctx context.Context) iter.Seq2[Message, error] {
 			yield(Message{}, fmt.Errorf("client: not linked (call Link or Load first)"))
 		}
 	}
+	return func(yield func(Message, error) bool) {
+		for m, err := range c.service.ReceiveMessages(ctx) {
+			if err == nil && (m.Data == nil || m.Data.Body == nil) {
+				continue
+			}
+			if !yield(m, err) {
+				return
+			}
+		}
+	}
+}
+
+// ReceiveEvents includes non-text data, edits, stories, typing and receipt events.
+func (c *Client) ReceiveEvents(ctx context.Context) iter.Seq2[Message, error] {
+	if c.service == nil {
+		return c.Receive(ctx)
+	}
 	return c.service.ReceiveMessages(ctx)
 }
 

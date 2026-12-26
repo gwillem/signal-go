@@ -23,3 +23,9 @@
 - Native `make deps` completed. A concurrent test overlapped store edits and reported stale imports. A fresh `make test TEST_FLAGS=-count=1` passed across all packages.
 - Added read-only number and ACI discovery, explicit data directories, private database creation, busy timeout per SQLite connection and account-scoped callback logging. Partial contact updates preserve profile keys and names. Initialized PNI credentials immediately after registration and linking.
 - Split primary registration and verification at the existing session boundary, checked against RegistrationApi.kt. Added offline tests for selector and contact behavior and verification rejection.
+
+## 2026-12-26 · Structured messages
+
+- Checked Signal-Android SignalServiceMessageSender and SignalService.proto for control messages, data messages, edits, self transcripts and admin deletes. Extended the local schema and regenerated its Go binding.
+- Fixed a second timestamp in the group sealed sender v1 fallback and removed its registration ID zero fallback. Reused the ordinary sender retry paths for structured content and preserved edit transcripts.
+- Added ReceiveEvents alongside text-only Receive. Removed message body previews from diagnostic logs. Added timestamp and transcript regression tests. `make test` passed.

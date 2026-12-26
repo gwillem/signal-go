@@ -41,17 +41,23 @@ type Receiver struct {
 
 // Message represents a received Signal message.
 type Message struct {
-	Sender       string    // sender ACI UUID
-	SenderNumber string    // sender phone number (if known from contacts)
-	SenderName   string    // sender display name (if known from contacts)
-	Device       uint32    // sender device ID
-	Timestamp    time.Time // sender timestamp
-	Body         string    // text content
-	SyncTo       string    // recipient ACI if this is a SyncMessage (sent by our other device)
-	SyncToNumber string    // recipient phone number (if known from contacts)
-	SyncToName   string    // recipient display name (if known from contacts)
-	GroupID      string    // group identifier (hex) if this is a group message
-	GroupName    string    // group name (if known)
+	Data         *proto.DataMessage    `json:"-"`
+	EditTarget   uint64                `json:"-"`
+	Typing       *proto.TypingMessage  `json:"-"`
+	Receipt      *proto.ReceiptMessage `json:"-"`
+	Story        *proto.StoryMessage   `json:"-"`
+	IsSync       bool                  `json:"-"`
+	Sender       string                // sender ACI UUID
+	SenderNumber string                // sender phone number (if known from contacts)
+	SenderName   string                // sender display name (if known from contacts)
+	Device       uint32                // sender device ID
+	Timestamp    time.Time             // sender timestamp
+	Body         string                // text content
+	SyncTo       string                // recipient ACI if this is a SyncMessage (sent by our other device)
+	SyncToNumber string                // recipient phone number (if known from contacts)
+	SyncToName   string                // recipient display name (if known from contacts)
+	GroupID      string                // group identifier (hex) if this is a group message
+	GroupName    string                // group name (if known)
 }
 
 // ReceiveMessages connects to the authenticated WebSocket and returns an iterator
@@ -148,7 +154,7 @@ func (r *Receiver) run(ctx context.Context, conn wsConn, yield func(Message, err
 		_ = conn.SendResponse(ctx, req.GetId(), 200, "OK")
 
 		if msg == nil {
-			// Non-text message (typing indicator, receipt, etc.) — skip.
+			// Internal control message.
 			continue
 		}
 
@@ -159,7 +165,7 @@ func (r *Receiver) run(ctx context.Context, conn wsConn, yield func(Message, err
 }
 
 // handleEnvelope parses an Envelope protobuf and decrypts the content.
-// Returns nil, nil for envelopes that don't contain a text message (e.g. delivery receipts).
+// Returns nil, nil for internal control traffic.
 func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, error) {
 	var env proto.Envelope
 	if err := pb.Unmarshal(data, &env); err != nil {
@@ -272,19 +278,15 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 		}
 	}
 
-	// Log DataMessage details for debugging.
-	if dm := contentProto.GetDataMessage(); dm != nil {
-		bodyPreview := dm.GetBody()
-		if len(bodyPreview) > 30 {
-			bodyPreview = bodyPreview[:30] + "..."
+	if contentProto.TypingMessage != nil || contentProto.ReceiptMessage != nil || contentProto.StoryMessage != nil {
+		msg := &Message{Sender: senderACI, Device: senderDevice, Timestamp: time.UnixMilli(int64(env.GetTimestamp())), Typing: contentProto.TypingMessage, Receipt: contentProto.ReceiptMessage, Story: contentProto.StoryMessage}
+		if contact, err := r.dataStore.GetContactByACI(senderACI); err == nil && contact != nil {
+			msg.SenderNumber = contact.Number
+			msg.SenderName = contact.Name
 		}
-		logf(r.logger, "RECV DataMessage: timestamp=%d body=%q hasProfileKey=%v hasGroupContext=%v hasQuote=%v hasExpireTimer=%v",
-			dm.GetTimestamp(), bodyPreview, len(dm.ProfileKey) > 0,
-			dm.GetGroupV2() != nil, dm.GetQuote() != nil, dm.ExpireTimer != nil)
+		return msg, nil
 	}
-
-	// Extract text body from DataMessage (direct or group message).
-	if dm := contentProto.GetDataMessage(); dm != nil && dm.Body != nil {
+	if dm := dataMessage(&contentProto); dm != nil {
 		// Store sender's profile key if provided (needed for sealed sender replies).
 		if len(dm.ProfileKey) == 32 {
 			if err := r.saveContactProfileKey(senderACI, dm.ProfileKey); err != nil {
@@ -296,7 +298,7 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 			Sender:    senderACI,
 			Device:    senderDevice,
 			Timestamp: time.UnixMilli(int64(env.GetTimestamp())),
-			Body:      dm.GetBody(),
+			Body:      dm.GetBody(), Data: dm, EditTarget: contentProto.GetEditMessage().GetTargetSentTimestamp(),
 		}
 
 		// Handle group context if present
@@ -315,14 +317,18 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 
 		// SyncMessage.Sent: message sent by our other device.
 		if sent := sm.GetSent(); sent != nil {
-			if dm := sent.GetMessage(); dm != nil && dm.Body != nil {
+			dm := sent.GetMessage()
+			if sent.EditMessage != nil {
+				dm = sent.EditMessage.DataMessage
+			}
+			if dm != nil {
 				recipient := sent.GetDestinationServiceId()
 				msg := &Message{
 					Sender:    senderACI,
 					Device:    senderDevice,
 					Timestamp: time.UnixMilli(int64(sent.GetTimestamp())),
 					Body:      dm.GetBody(),
-					SyncTo:    recipient,
+					SyncTo:    recipient, Data: dm, IsSync: true, EditTarget: sent.GetEditMessage().GetTargetSentTimestamp(),
 				}
 
 				// Handle group context if present

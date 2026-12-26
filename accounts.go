@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/gwillem/signal-go/internal/proto"
 	"github.com/gwillem/signal-go/internal/store"
 )
 
@@ -147,4 +148,25 @@ func (c *Client) RemoveContact(recipient string) error {
 		return fmt.Errorf("client: not loaded")
 	}
 	return c.store.RemoveContact(recipient)
+}
+
+// ResolveRecipient returns a service ID for a phone number, ACI or PNI.
+func (c *Client) ResolveRecipient(ctx context.Context, recipient string) (string, error) {
+	return c.resolveRecipient(ctx, recipient)
+}
+
+// SendContent sends a structured Signal message with a shared payload and envelope timestamp.
+// Use a hex group identifier for group targets.
+func (c *Client) SendContent(ctx context.Context, target string, group bool, content *proto.Content, timestamp uint64, notifySelf, noUrgent bool) error {
+	if c.service == nil {
+		return fmt.Errorf("client: not loaded")
+	}
+	if !group {
+		id, err := c.resolveRecipient(ctx, target)
+		if err != nil {
+			return err
+		}
+		target = id
+	}
+	return c.service.SendContent(ctx, target, group, content, timestamp, notifySelf, noUrgent)
 }

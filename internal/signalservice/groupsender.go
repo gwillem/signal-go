@@ -46,7 +46,14 @@ type GroupSender struct {
 // sendGroupMessage sends a text message to a group.
 // Uses sender key encryption (type 7) with sealed sender v2 multi-recipient delivery.
 func (gs *GroupSender) sendGroupMessage(ctx context.Context, groupID string, text string) error {
-	timestamp := uint64(time.Now().UnixMilli())
+	return gs.sendGroupContent(ctx, groupID, &proto.Content{DataMessage: &proto.DataMessage{Body: &text}}, uint64(time.Now().UnixMilli()))
+}
+
+func (gs *GroupSender) sendGroupContent(ctx context.Context, groupID string, content *proto.Content, timestamp uint64) error {
+	dm := dataMessage(content)
+	if dm == nil && content.TypingMessage == nil && content.StoryMessage == nil {
+		return fmt.Errorf("invalid group message")
+	}
 
 	// Look up group in store
 	group, err := gs.dataStore.GetGroup(groupID)
@@ -120,26 +127,18 @@ func (gs *GroupSender) sendGroupMessage(ctx context.Context, groupID string, tex
 		Revision:  &revision,
 	}
 
-	// Build the DataMessage with group context
-	expireTimer := uint32(0)
-	requiredProtocolVersion := uint32(0)
-	expireTimerVersion := uint32(1)
-
-	dm := &proto.DataMessage{
-		Body:                    &text,
-		Timestamp:               &timestamp,
-		GroupV2:                 groupContext,
-		ExpireTimer:             &expireTimer,
-		RequiredProtocolVersion: &requiredProtocolVersion,
-		ExpireTimerVersion:      &expireTimerVersion,
+	if acct == nil {
+		return fmt.Errorf("missing account")
 	}
-
-	if acct != nil && len(acct.ProfileKey) > 0 {
-		dm.ProfileKey = acct.ProfileKey
-	}
-
-	content := &proto.Content{
-		DataMessage: dm,
+	if dm != nil {
+		prepareData(dm, timestamp, acct.ProfileKey)
+		dm.GroupV2 = groupContext
+	} else if typing := content.TypingMessage; typing != nil {
+		typing.Timestamp = &timestamp
+		typing.GroupId = groupIdentifier[:]
+	} else {
+		content.StoryMessage.Group = groupContext
+		content.StoryMessage.ProfileKey = acct.ProfileKey
 	}
 
 	contentBytes, err := pb.Marshal(content)
@@ -261,7 +260,7 @@ func (gs *GroupSender) sendGroupMessage(ctx context.Context, groupID string, tex
 		logf(gs.logger, "group send: failed to compute group send token: %v", err)
 		// Fall back to per-recipient v1 sealed sender
 		return gs.sendGroupV1Fallback(ctx, recipients, senderKeyBytes, senderCert, groupIdentifier[:],
-			dm, timestamp)
+			content, timestamp)
 	}
 
 	// Step 4: Multi-recipient encrypt + send with group-level retry
@@ -276,7 +275,7 @@ func (gs *GroupSender) sendGroupMessage(ctx context.Context, groupID string, tex
 	logf(gs.logger, "group send: sent via multi_recipient to %d members", len(recipients))
 
 	// Step 5: Send sync message to our other devices
-	if err := gs.sendGroupSyncMessage(ctx, dm, timestamp, recipients); err != nil {
+	if err := gs.sendGroupSyncMessage(ctx, content, timestamp, recipients); err != nil {
 		logf(gs.logger, "group send: failed to send sync message: %v", err)
 	} else {
 		logf(gs.logger, "group send: sent sync message to self")
@@ -474,14 +473,14 @@ func (gs *GroupSender) sendGroupV1Fallback(
 	senderKeyBytes []byte,
 	senderCert *libsignal.SenderCertificate,
 	groupID []byte,
-	dm *proto.DataMessage,
+	content *proto.Content,
 	timestamp uint64,
 ) error {
 	logf(gs.logger, "group send: falling back to per-recipient v1 sealed sender")
 
 	var succeeded int
 	for _, recipient := range recipients {
-		if err := gs.sendGroupSealedMessage(ctx, recipient, senderKeyBytes, senderCert, groupID); err != nil {
+		if err := gs.sendGroupSealedMessage(ctx, recipient, senderKeyBytes, senderCert, groupID, timestamp); err != nil {
 			logf(gs.logger, "group send: failed to send to %s: %v", recipient, err)
 			continue
 		}
@@ -494,7 +493,7 @@ func (gs *GroupSender) sendGroupV1Fallback(
 
 	logf(gs.logger, "group send: sent to %d/%d members (v1 fallback)", succeeded, len(recipients))
 
-	if err := gs.sendGroupSyncMessage(ctx, dm, timestamp, recipients); err != nil {
+	if err := gs.sendGroupSyncMessage(ctx, content, timestamp, recipients); err != nil {
 		logf(gs.logger, "group send: failed to send sync message: %v", err)
 	}
 
@@ -524,7 +523,7 @@ func (gs *GroupSender) sendSenderKeyDistribution(ctx context.Context, recipient 
 
 // sendGroupSealedMessage wraps a sender key ciphertext in sealed sender v1 and sends it.
 // Used as fallback when endorsements are not available.
-func (gs *GroupSender) sendGroupSealedMessage(ctx context.Context, recipient string, senderKeyBytes []byte, senderCert *libsignal.SenderCertificate, groupID []byte) error {
+func (gs *GroupSender) sendGroupSealedMessage(ctx context.Context, recipient string, senderKeyBytes []byte, senderCert *libsignal.SenderCertificate, groupID []byte, timestamp uint64) error {
 	accessKey, err := deriveAccessKeyForRecipient(gs.dataStore, recipient)
 	if err != nil {
 		return err
@@ -533,13 +532,12 @@ func (gs *GroupSender) sendGroupSealedMessage(ctx context.Context, recipient str
 	deviceIDs, _ := gs.initialDevices(recipient, false)
 
 	return gs.withDeviceRetry(recipient, deviceIDs, 0, func(devices []int) error {
-		return gs.trySendGroupSealed(ctx, recipient, senderKeyBytes, senderCert, groupID, accessKey, devices)
+		return gs.trySendGroupSealed(ctx, recipient, senderKeyBytes, senderCert, groupID, accessKey, devices, timestamp)
 	})
 }
 
 // trySendGroupSealed attempts to send a sender key message to specific devices using v1 sealed sender.
-func (gs *GroupSender) trySendGroupSealed(ctx context.Context, recipient string, senderKeyBytes []byte, senderCert *libsignal.SenderCertificate, groupID []byte, accessKey []byte, deviceIDs []int) error {
-	timestamp := uint64(time.Now().UnixMilli())
+func (gs *GroupSender) trySendGroupSealed(ctx context.Context, recipient string, senderKeyBytes []byte, senderCert *libsignal.SenderCertificate, groupID []byte, accessKey []byte, deviceIDs []int, timestamp uint64) error {
 	var messages []outgoingMessage
 
 	for _, deviceID := range deviceIDs {
@@ -548,14 +546,18 @@ func (gs *GroupSender) trySendGroupSealed(ctx context.Context, recipient string,
 			return fmt.Errorf("create address: %w", err)
 		}
 
-		// Get registration ID for this device
-		registrationID := 0
-		session, err := gs.cryptoStore.LoadSession(addr)
-		if err == nil && session != nil {
-			regID, _ := session.RemoteRegistrationID()
-			session.Destroy()
-			registrationID = int(regID)
+		session, err := gs.ensureSession(ctx, addr, recipient, deviceID)
+		if err != nil {
+			addr.Destroy()
+			return err
 		}
+		regID, err := session.RemoteRegistrationID()
+		session.Destroy()
+		if err != nil {
+			addr.Destroy()
+			return err
+		}
+		registrationID := int(regID)
 
 		// Create USMC wrapping the sender key message
 		usmc, err := createSenderKeyUSMC(senderKeyBytes, senderCert, groupID)
@@ -592,7 +594,10 @@ func (gs *GroupSender) trySendGroupSealed(ctx context.Context, recipient string,
 
 // sendGroupSyncMessage sends a SyncMessage.Sent to our other devices so they
 // display the outgoing group message in the conversation.
-func (gs *GroupSender) sendGroupSyncMessage(ctx context.Context, dm *proto.DataMessage, timestamp uint64, recipients []string) error {
+func (gs *GroupSender) sendGroupSyncMessage(ctx context.Context, content *proto.Content, timestamp uint64, recipients []string) error {
+	if content.TypingMessage != nil {
+		return nil
+	}
 	logf(gs.logger, "sync: sending group sync message timestamp=%d recipients=%d", timestamp, len(recipients))
 
 	acct, err := gs.dataStore.LoadAccount()
@@ -610,28 +615,12 @@ func (gs *GroupSender) sendGroupSyncMessage(ctx context.Context, dm *proto.DataM
 		})
 	}
 
-	// Build SyncMessage.Sent
-	sent := &proto.SyncMessage_Sent{
-		Timestamp:          &timestamp,
-		Message:            dm,
-		UnidentifiedStatus: statuses,
-	}
-
-	syncMessage := &proto.SyncMessage{
-		Sent: sent,
-	}
-
-	content := &proto.Content{
-		SyncMessage: syncMessage,
-	}
-
-	contentBytes, err := pb.Marshal(content)
+	sent := sentTranscript(content, timestamp)
+	sent.UnidentifiedStatus = statuses
+	contentBytes, err := pb.Marshal(&proto.Content{SyncMessage: &proto.SyncMessage{Sent: sent}})
 	if err != nil {
 		return fmt.Errorf("marshal sync message: %w", err)
 	}
-
-	logf(gs.logger, "sync: message has GroupV2=%v masterKeyLen=%d statusCount=%d",
-		dm.GroupV2 != nil, len(dm.GetGroupV2().GetMasterKey()), len(statuses))
 
 	// sendEncryptedMessageWithTimestamp handles self-send correctly:
 	// it calls initialDevices(aci, sendingToSelf=true) which filters out
