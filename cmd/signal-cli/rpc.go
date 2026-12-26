@@ -20,6 +20,20 @@ func rpcError(id any, code int, message string) object {
 	return object{"jsonrpc": "2.0", "id": id, "error": object{"code": code, "message": message, "data": nil}}
 }
 
+// A failed multi-recipient command may still have delivered some messages.
+// Preserve the command output under error.data.response as in signal-cli.
+func commandError(id any, r result, err error) object {
+	code := -exitCode(err)
+	if code == -2 {
+		code = -32603
+	}
+	response := rpcError(id, code, err.Error())
+	if value, ok := r.value.(object); ok && value["results"] != nil {
+		response["error"].(object)["data"] = object{"response": r.value}
+	}
+	return response
+}
+
 func (peer *rpcPeer) dispatch(ctx context.Context, data []byte) any {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
@@ -222,7 +236,7 @@ func (peer *rpcPeer) call(ctx context.Context, input any) (response object) {
 	}
 	r, err := s.app.execute(ctx, accountID, method, p)
 	if err != nil {
-		return rpcError(id, -exitCode(err), err.Error())
+		return commandError(id, r, err)
 	}
 	if method == "verify" || method == "register" && p.has("recovery-key") {
 		s.mu.Lock()

@@ -49,6 +49,10 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"listAccounts"}' |
   ./signal-cli jsonRpc --receive-mode manual
 ```
 
+On a partially failed send, inspect `error.data.response.results` before
+retrying. Some recipients may have received the message. Rate-limit results
+can contain a private challenge token and a retry interval in seconds.
+
 HTTP serves GET /api/v1/check, POST /api/v1/rpc and GET /api/v1/events.
 SSE replay is limited to the last 1,000 in-memory events. Use data URIs
 for uploads through RPC. Local paths are accepted only from the CLI.

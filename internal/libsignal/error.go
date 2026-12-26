@@ -53,3 +53,25 @@ func freeOwnedBuffer(buf C.SignalOwnedBuffer) []byte {
 	C.signal_free_buffer(buf.base, buf.length)
 	return data
 }
+
+// Keep error codes aligned with the pinned C header, including when a
+// libsignal version changes the wording of its diagnostic messages.
+const (
+	ErrorInternal           = C.SignalErrorCodeInternalError
+	ErrorUntrustedIdentity  = C.SignalErrorCodeUntrustedIdentity
+	ErrorRateLimited        = C.SignalErrorCodeRateLimited
+	ErrorRateLimitChallenge = C.SignalErrorCodeRateLimitChallenge
+	ErrorInvalidSignature   = C.SignalErrorCodeInvalidSignature
+)
+
+func (e *Error) IsNetworkError() bool {
+	switch e.Code {
+	case C.SignalErrorCodeIoError, C.SignalErrorCodeConnectionTimedOut, C.SignalErrorCodeNetworkProtocol,
+		C.SignalErrorCodeWebSocket, C.SignalErrorCodeConnectionFailed, C.SignalErrorCodeChatServiceInactive,
+		C.SignalErrorCodeRequestTimedOut, C.SignalErrorCodePossibleCaptiveNetwork, C.SignalErrorCodeSvrRequestFailed,
+		C.SignalErrorCodeAppExpired, C.SignalErrorCodeDeviceDeregistered, C.SignalErrorCodeConnectionInvalidated,
+		C.SignalErrorCodeConnectedElsewhere:
+		return true
+	}
+	return false
+}

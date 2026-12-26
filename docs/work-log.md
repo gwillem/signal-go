@@ -254,3 +254,8 @@
 - Checked Android MessageContentProcessor, ResendMessageJob, MessageSendLogTables and Java SendHelper. Ordinary group sends use the resendable hint and track only successful destination devices. Stored one shared payload per distribution and timestamp. Delivery, expiry, contact deletion, group deletion and identity replacement remove access. The existing send-log opt-out applies.
 - On a sender-key retry, recheck current authenticated group membership before sending an individual copy with fresh sender-key distribution data and the original timestamp and urgency. A missing log entry invalidates the requesting device's sharing marker. Direct sessions stay intact.
 - Passed tagged tests with vet, including an actual libsignal sender-key retry receipt, removed member, different device, exact timestamp and delivery cleanup. Tested group deletion cleanup separately. Rechecked the membership of the two-account live test group, then sent a normal message. The Java primary and Go peer received matching content and timestamps. No live retry was induced.
+
+## 2026-12-26 · CLI and RPC failures
+
+- Checked Android PushServiceSocket, SignalServiceMessageSender and RateLimitChallengeApi plus Java JsonSendMessageResult and SignalJsonRpcCommandHandler. Switched common failure paths to structured HTTP and native error codes. Ordinary identifiers containing 429 no longer count as server rate limits.
+- Kept partial send responses under error.data.response and exposed the challenge token and retry interval on the affected send result. The token stays out of the error string. Tested a real dispatch against a local missing-recipient endpoint, a rejected CAPTCHA and challenge, CLI exit codes and RPC error data. Uncached ffitrack suite with all vet checks passed.

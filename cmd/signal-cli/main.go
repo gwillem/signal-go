@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -21,6 +22,8 @@ import (
 
 	"github.com/google/uuid"
 	client "github.com/gwillem/signal-go"
+	"github.com/gwillem/signal-go/internal/libsignal"
+	"github.com/gwillem/signal-go/internal/signalservice"
 	"github.com/gwillem/signal-go/internal/store"
 )
 
@@ -232,23 +235,45 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 }
 
 func exitCode(err error) int {
+	var limit *signalservice.RateLimitError
+	var ffi *libsignal.Error
+	var network net.Error
+	var path *os.PathError
+	switch {
+	case errors.As(err, &limit):
+		return 5
+	case errors.Is(err, signalservice.ErrCaptchaRejected):
+		return 6
+	case errors.Is(err, signalservice.ErrUnregistered), errors.As(err, &network), errors.As(err, &path), errors.Is(err, io.ErrUnexpectedEOF):
+		return 3
+	case errors.As(err, &ffi):
+		switch ffi.Code {
+		case libsignal.ErrorInternal:
+			return 2
+		case libsignal.ErrorUntrustedIdentity:
+			return 4
+		case libsignal.ErrorRateLimited, libsignal.ErrorRateLimitChallenge:
+			return 5
+		}
+		if ffi.IsNetworkError() {
+			return 3
+		}
+	}
+	// Some older service methods still return a formatted HTTP status.
 	s := strings.ToLower(err.Error())
 	switch {
 	case strings.Contains(s, "untrusted identity"):
 		return 4
-	case strings.Contains(s, "429") || strings.Contains(s, "rate limit"):
+	case strings.Contains(s, "status 429") || strings.Contains(s, "rate limited"):
 		return 5
-	case strings.Contains(s, "submit captcha"):
+	case strings.Contains(s, "submit captcha: status"):
 		return 6
 	case strings.Contains(s, "status ") || strings.Contains(s, "dial ") || strings.Contains(s, "connection"):
 		return 3
 	}
-	var e *os.PathError
-	if errors.As(err, &e) {
-		return 3
-	}
 	return 1
 }
+
 func identifier(number, id string) string {
 	if number != "" {
 		return number

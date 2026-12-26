@@ -12,7 +12,9 @@ import (
 
 	"github.com/google/uuid"
 	client "github.com/gwillem/signal-go"
+	"github.com/gwillem/signal-go/internal/libsignal"
 	"github.com/gwillem/signal-go/internal/proto"
+	"github.com/gwillem/signal-go/internal/signalservice"
 	pb "google.golang.org/protobuf/proto"
 )
 
@@ -353,13 +355,7 @@ func send(ctx context.Context, c *client.Client, cmd string, p options) (result,
 		}
 		err := c.SendContent(ctx, t.id, t.group != "", msg, timestamp, p.yes("notify-self"), p.yes("no-urgent"))
 		if err != nil {
-			row["type"] = "NETWORK_FAILURE"
-			switch exitCode(err) {
-			case 4:
-				row["type"] = "IDENTITY_FAILURE"
-			case 5:
-				row["type"] = "RATE_LIMIT_FAILURE"
-			}
+			setSendFailure(row, err)
 			failures = append(failures, fmt.Errorf("send to %s: %w", t.id, err))
 		}
 		rows = append(rows, row)
@@ -372,4 +368,32 @@ func usernameTarget(user string) string {
 		return user
 	}
 	return "u:" + user
+}
+
+func setSendFailure(row object, err error) {
+	var limit *signalservice.RateLimitError
+	var ffi *libsignal.Error
+	switch {
+	case errors.Is(err, signalservice.ErrUnregistered):
+		row["type"] = "UNREGISTERED_FAILURE"
+	case errors.As(err, &limit):
+		row["type"] = "RATE_LIMIT_FAILURE"
+		if limit.Token != "" {
+			row["token"] = limit.Token
+		}
+		if limit.RetryAfterSeconds != nil {
+			row["retryAfterSeconds"] = *limit.RetryAfterSeconds
+		}
+	case errors.As(err, &ffi) && ffi.Code == libsignal.ErrorInvalidSignature:
+		row["type"] = "INVALID_PRE_KEY_FAILURE"
+	default:
+		switch exitCode(err) {
+		case 4:
+			row["type"] = "IDENTITY_FAILURE"
+		case 5:
+			row["type"] = "RATE_LIMIT_FAILURE"
+		default:
+			row["type"] = "NETWORK_FAILURE"
+		}
+	}
 }
