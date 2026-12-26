@@ -15,11 +15,12 @@ const receiveOpts = "ignore-attachments? ignore-stories? ignore-avatars? ignore-
 const globals = "account:a data-dir:d config:c output:o verbose:v? log-file service-environment trust-new-identities version? help:h?"
 
 var commands = map[string]string{
-	"version": "", "listAccounts": "", "listDevices": "", "link": "name:n", "register": "voice:v? captcha", "verify": "",
+	"getAttachment": "id recipient group-id:g",
+	"version":       "", "listAccounts": "", "listDevices": "", "link": "name:n", "register": "voice:v? captcha", "verify": "",
 	"updateAccount": "discoverable-by-number unrestricted-unidentified-sender number-sharing",
 	"updateProfile": "name given-name family-name", "updateContact": "name given-name family-name", "removeContact": "",
 	"listContacts": "name detailed? all-recipients:a?", "listGroups": "group-id:g+ detailed:d?", "getUserStatus": "", "sendSyncRequest": "",
-	"send":         targets + " message:m message-from-stdin? timestamp edit-timestamp no-urgent? quote-timestamp quote-author quote-message preview-url preview-title preview-description",
+	"send":         targets + " attachment:a+ view-once? message:m message-from-stdin? timestamp edit-timestamp no-urgent? quote-timestamp quote-author quote-message preview-url preview-title preview-description",
 	"sendReaction": targets + " emoji:e target-author:a target-timestamp:t remove:r?",
 	"sendTyping":   "group-id:g stop:s?", "sendReceipt": "target-timestamp:t+ type",
 	"remoteDelete":               "group-id:g+ target-timestamp:t",
@@ -159,6 +160,10 @@ func validateArgs(cmd string, p options) error {
 	case "verify", "updateContact", "removeContact", "sendReceipt", "sendPaymentNotification":
 		if n != 1 {
 			return fmt.Errorf("%s needs exactly one argument", cmd)
+		}
+	case "getAttachment":
+		if n > 1 {
+			return fmt.Errorf("expected a single recipient")
 		}
 	case "listContacts":
 	case "getUserStatus":

@@ -109,6 +109,11 @@ func rpcOptions(method string, params object) (options, error) {
 			}
 		}
 	}
+	for _, v := range p["attachment"] {
+		if !strings.HasPrefix(v, "data:") {
+			return nil, fmt.Errorf("use data URIs for RPC attachments")
+		}
+	}
 	return p, validateArgs(method, p)
 }
 

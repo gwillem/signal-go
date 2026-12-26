@@ -129,7 +129,6 @@ func (s *server) acquire() {
 					r, err := processEvent(ctx, acc, s.opts, m)
 					if err != nil {
 						fmt.Fprintln(s.stderr, err)
-						continue
 					}
 					if r.value == nil {
 						continue

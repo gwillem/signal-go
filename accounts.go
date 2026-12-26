@@ -170,3 +170,18 @@ func (c *Client) SendContent(ctx context.Context, target string, group bool, con
 	}
 	return c.service.SendContent(ctx, target, group, content, timestamp, notifySelf, noUrgent)
 }
+
+// UploadAttachment encrypts an attachment before sending it to the CDN.
+func (c *Client) UploadAttachment(ctx context.Context, data []byte, name, mediaType string) (*proto.AttachmentPointer, error) {
+	if c.service == nil {
+		return nil, fmt.Errorf("client: not loaded")
+	}
+	return c.service.UploadAttachment(ctx, data, name, mediaType)
+}
+
+func (c *Client) DownloadAttachment(ctx context.Context, ptr *proto.AttachmentPointer) ([]byte, error) {
+	if c.service == nil {
+		return nil, fmt.Errorf("client: not loaded")
+	}
+	return c.service.DownloadAttachment(ctx, ptr)
+}

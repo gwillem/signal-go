@@ -29,3 +29,11 @@ func TestGroupFallbackEnvelopeTimestamp(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestViewOnceTranscriptWithholdsMedia(t *testing.T) {
+	msg := &proto.Content{DataMessage: &proto.DataMessage{IsViewOnce: pb.Bool(true), Attachments: []*proto.AttachmentPointer{{Key: []byte("secret")}}}}
+	sent := sentTranscript(msg, 5)
+	if !sent.Message.GetIsViewOnce() || len(sent.Message.Attachments) != 0 || len(msg.DataMessage.Attachments) != 1 {
+		t.Fatal("view-once attachment leaked or original was modified")
+	}
+}

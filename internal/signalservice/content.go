@@ -34,6 +34,12 @@ func prepareData(dm *proto.DataMessage, timestamp uint64, profile []byte) {
 }
 
 func sentTranscript(content *proto.Content, timestamp uint64) *proto.SyncMessage_Sent {
+	// Linked devices may learn that view-once media was sent, but must
+	// never receive the pointer and key needed to download the media.
+	if dataMessage(content).GetIsViewOnce() {
+		content = pb.Clone(content).(*proto.Content)
+		dataMessage(content).Attachments = nil
+	}
 	return &proto.SyncMessage_Sent{Timestamp: &timestamp, Message: content.DataMessage, EditMessage: content.EditMessage, StoryMessage: content.StoryMessage}
 }
 

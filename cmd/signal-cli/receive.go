@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -63,7 +64,7 @@ func envelope(c *client.Client, m client.Message) object {
 		if len(dm.GetAttachments()) > 0 {
 			var attachments []object
 			for _, f := range dm.Attachments {
-				attachments = append(attachments, object{"contentType": f.GetContentType(), "filename": f.GetFileName(), "size": f.GetSize(), "id": f.GetCdnKey()})
+				attachments = append(attachments, object{"contentType": f.GetContentType(), "filename": f.GetFileName(), "size": f.GetSize(), "id": attachmentID(f), "width": f.GetWidth(), "height": f.GetHeight(), "caption": f.GetCaption(), "uploadTimestamp": f.GetUploadTimestamp(), "isVoiceNote": f.GetFlags()&1 != 0})
 			}
 			data["attachments"] = attachments
 		}
@@ -104,18 +105,26 @@ func processEvent(ctx context.Context, acc *account, p options, m client.Message
 	if m.Story != nil && p.yes("ignore-stories") {
 		return result{}, nil
 	}
+	var warnings []error
+	if !p.yes("ignore-attachments") && !m.Data.GetIsViewOnce() {
+		for _, ptr := range m.Data.GetAttachments() {
+			if err := acc.saveAttachment(ctx, ptr); err != nil {
+				warnings = append(warnings, err)
+			}
+		}
+	}
 	if p.yes("send-read-receipts") && m.Data != nil && !m.IsSync {
 		acc.mu.Lock()
 		_, err := send(ctx, acc.Client, "sendReceipt", options{"recipient": {m.Sender}, "target-timestamp": {fmt.Sprint(m.Timestamp.UnixMilli())}})
 		acc.mu.Unlock()
 		if err != nil {
-			return result{}, err
+			warnings = append(warnings, err)
 		}
 	}
-	return eventResult(acc.Client, m), nil
+	return eventResult(acc.Client, m), errors.Join(warnings...)
 }
 
-func (a *app) receive(ctx context.Context, p options, out io.Writer, asJSON bool) error {
+func (a *app) receive(ctx context.Context, p options, out, stderr io.Writer, asJSON bool) error {
 	seconds, err := p.integer("timeout", 5)
 	if err != nil {
 		return err
@@ -150,7 +159,7 @@ func (a *app) receive(ctx context.Context, p options, out io.Writer, asJSON bool
 		}
 		r, err := processEvent(ctx, acc, p, m)
 		if err != nil {
-			return err
+			fmt.Fprintln(stderr, err)
 		}
 		if r.value == nil {
 			continue

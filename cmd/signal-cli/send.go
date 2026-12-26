@@ -261,6 +261,9 @@ func send(ctx context.Context, c *client.Client, cmd string, p options) (result,
 	if len(targets) == 0 {
 		return result{}, errors.New("no targets")
 	}
+	if err := attach(ctx, c, msg, p); err != nil {
+		return result{}, err
+	}
 	var rows []object
 	var failures []error
 	for _, t := range targets {

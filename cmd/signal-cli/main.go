@@ -44,6 +44,7 @@ func (r result) write(w io.Writer, asJSON bool) error {
 }
 
 type account struct {
+	dir string
 	*client.Client
 	mu sync.Mutex
 }
@@ -80,7 +81,7 @@ func (a *app) open(id string) (*account, error) {
 	}
 	acc := a.accounts[c.ACI()]
 	if acc == nil {
-		acc = &account{Client: c}
+		acc = &account{Client: c, dir: a.dir}
 	} else {
 		c.Close()
 	}
@@ -159,13 +160,13 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	case "jsonRpc", "daemon":
 		err = a.serve(ctx, cmd, p, in, out, stderr, asJSON)
 	case "receive":
-		err = a.receive(ctx, p, out, asJSON)
+		err = a.receive(ctx, p, out, stderr, asJSON)
 	default:
 		if cmd == "send" {
 			if p.has("message") && p.yes("message-from-stdin") {
 				return fail(errors.New("specify only one message source"))
 			}
-			if !p.has("message") && !p.has("attachment") {
+			if p.yes("message-from-stdin") || (!p.has("message") && !p.has("attachment")) {
 				b, e := io.ReadAll(io.LimitReader(in, 1<<20+1))
 				if e != nil {
 					return fail(e)
@@ -266,6 +267,8 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 	defer acc.mu.Unlock()
 	c := acc.Client
 	switch cmd {
+	case "getAttachment":
+		return acc.getAttachment(p)
 	case "listDevices":
 		devices, err := c.Devices(ctx)
 		if err != nil {
