@@ -55,3 +55,7 @@
 
 - The first ARM build included x86 BoringSSL objects. Pinned CMake's C, C++ and assembly compilers for Linux cross-builds and rebuilt boring-sys.
 - The full Linux ARM64 suite passed under qemu-aarch64 with Go 1.27.5. This covers the cross-build and CGO linkage. Darwin still needs a macOS runner.
+
+## 2026-12-26 · Message formatting
+
+- Compared Android's SignalServiceMessageSender with signal-cli's SendCommand and JSON records. Added message and quote mentions and text styles to the CLI and RPC. Checked UTF-16 offsets, invalid styles, surrogate boundaries and the mentions protocol version. Native tests passed.

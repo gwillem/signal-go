@@ -203,3 +203,22 @@ func TestSocketShutdown(t *testing.T) {
 		t.Fatal("socket left behind")
 	}
 }
+
+func TestUTF16Ranges(t *testing.T) {
+	p := options{"message": {"😀X"}, "mention": {"2:1:" + testACI}, "text-style": {"0:2:BOLD"}, "quote-author": {testACI}, "quote-timestamp": {"23"}, "quote-message": {"ok"}, "quote-text-style": {"0:2:ITALIC"}}
+	resolve := func(s string) (string, error) { return s, nil }
+	m, err := makeContent("send", p, resolve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dm := m.DataMessage
+	if len(dm.BodyRanges) != 2 || len(dm.BodyRanges[0].GetMentionAciBinary()) != 16 || dm.BodyRanges[1].GetStyle().String() != "BOLD" || dm.GetRequiredProtocolVersion() != 6 || dm.Quote.BodyRanges[0].GetStyle().String() != "ITALIC" {
+		t.Fatal(dm)
+	}
+	for _, bad := range []string{"0:1:BOLD", "1:2:BOLD", "2:2:BOLD", "0:2:BAD", "4294967295:2:BOLD"} {
+		p["text-style"] = []string{bad}
+		if _, err := makeContent("send", p, resolve); err == nil {
+			t.Error(bad)
+		}
+	}
+}

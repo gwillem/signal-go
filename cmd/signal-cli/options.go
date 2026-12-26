@@ -20,7 +20,7 @@ var commands = map[string]string{
 	"updateAccount": "discoverable-by-number unrestricted-unidentified-sender number-sharing",
 	"updateProfile": "name given-name family-name", "updateContact": "name given-name family-name", "removeContact": "",
 	"listContacts": "name detailed? all-recipients:a?", "listGroups": "group-id:g+ detailed:d?", "getUserStatus": "username:u+", "submitRateLimitChallenge": "challenge captcha", "sendSyncRequest": "",
-	"send":         targets + " username:u+ attachment:a+ view-once? message:m message-from-stdin? timestamp edit-timestamp no-urgent? quote-timestamp quote-author quote-message preview-url preview-title preview-description",
+	"send":         targets + " username:u+ attachment:a+ view-once? message:m message-from-stdin? mention+ text-style+ quote-mention+ quote-text-style+ timestamp edit-timestamp no-urgent? quote-timestamp quote-author quote-message preview-url preview-title preview-description",
 	"sendReaction": targets + " emoji:e target-author:a target-timestamp:t remove:r?",
 	"sendTyping":   "group-id:g stop:s?", "sendReceipt": "target-timestamp:t+ type",
 	"remoteDelete":               "group-id:g+ target-timestamp:t",

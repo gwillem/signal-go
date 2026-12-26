@@ -49,6 +49,14 @@ func makeContent(cmd string, p options, resolve func(string) (string, error)) (*
 		if p.has("message") {
 			dm.Body = pb.String(p.get("message"))
 		}
+		ranges, err := bodyRanges(dm.GetBody(), p, "", resolve)
+		if err != nil {
+			return nil, err
+		}
+		dm.BodyRanges = ranges
+		if p.has("mention") || p.has("quote-mention") {
+			dm.RequiredProtocolVersion = pb.Uint32(uint32(proto.DataMessage_MENTIONS))
+		}
 		if p.has("edit-timestamp") {
 			target, err := positive(p.get("edit-timestamp"))
 			if err != nil {
@@ -56,7 +64,7 @@ func makeContent(cmd string, p options, resolve func(string) (string, error)) (*
 			}
 			content = &proto.Content{EditMessage: &proto.EditMessage{TargetSentTimestamp: &target, DataMessage: dm}}
 		}
-		if p.has("quote-timestamp") || p.has("quote-author") || p.has("quote-message") {
+		if p.has("quote-timestamp") || p.has("quote-author") || p.has("quote-message") || p.has("quote-mention") || p.has("quote-text-style") {
 			ts, err := positive(p.get("quote-timestamp"))
 			if err != nil {
 				return nil, err
@@ -65,7 +73,11 @@ func makeContent(cmd string, p options, resolve func(string) (string, error)) (*
 			if err != nil {
 				return nil, err
 			}
-			dm.Quote = &proto.DataMessage_Quote{Id: &ts, AuthorAciBinary: aci, Text: pb.String(p.get("quote-message"))}
+			quoted, err := bodyRanges(p.get("quote-message"), p, "quote-", resolve)
+			if err != nil {
+				return nil, err
+			}
+			dm.Quote = &proto.DataMessage_Quote{BodyRanges: quoted, Id: &ts, AuthorAciBinary: aci, Text: pb.String(p.get("quote-message"))}
 		}
 		if p.has("preview-url") || p.has("preview-title") || p.has("preview-description") {
 			if p.get("preview-url") == "" || p.get("preview-title") == "" {

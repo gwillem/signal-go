@@ -39,6 +39,7 @@ func envelope(c *client.Client, m client.Message) object {
 	default:
 		dm := m.Data
 		data := object{"timestamp": when, "message": nullable(m.Body), "expiresInSeconds": dm.GetExpireTimer(), "viewOnce": dm.GetIsViewOnce()}
+		addRanges(c, data, dm.GetBodyRanges())
 		if m.GroupID != "" {
 			data["groupInfo"] = object{"groupId": groupBase64(m.GroupID), "groupName": m.GroupName, "type": "DELIVER"}
 		}
@@ -51,6 +52,7 @@ func envelope(c *client.Client, m client.Message) object {
 		}
 		if q := dm.GetQuote(); q != nil {
 			data["quote"] = object{"id": q.GetId(), "authorUuid": uuidString(q.AuthorAciBinary, q.GetAuthorAci()), "text": q.GetText()}
+			addRanges(c, data["quote"].(object), q.BodyRanges)
 		}
 		if poll := dm.GetPollCreate(); poll != nil {
 			data["pollCreate"] = object{"question": poll.GetQuestion(), "allowMultiple": poll.GetAllowMultiple(), "options": poll.Options}
