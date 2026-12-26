@@ -1,6 +1,6 @@
 # Building
 
-Use Go 1.27.4 with CGO, a C/C++ toolchain, CMake, Git, protobuf
+Use Go 1.27.4 or 1.27.5 with CGO, a C/C++ toolchain, CMake, Git, protobuf
 compiler and headers, Clang and rustup. The submodule pins the Rust compiler
 and supplies the generated C header. Run the following from the repo root.
 
@@ -12,6 +12,7 @@ rustup toolchain install "$(cat build/libsignal/rust-toolchain)" --profile minim
 # On macOS ARM64 use brew install cmake protobuf llvm and the aarch64-apple-darwin target instead.
 make deps
 make test
+make signal-cli
 ```
 
 For macOS to Linux cross builds install Homebrew musl-cross, add the Linux

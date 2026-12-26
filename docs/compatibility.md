@@ -1,0 +1,63 @@
+# signal-cli compatibility
+
+The comparison target is the [v0.14.11 command reference](https://github.com/AsamK/signal-cli/blob/v0.14.11/man/signal-cli.1.adoc)
+and [JSON-RPC reference](https://github.com/AsamK/signal-cli/blob/v0.14.11/man/signal-cli-jsonrpc.5.adoc).
+The Go program runs independently. It cannot open Java accounts. Re-link each
+device using a new Go data directory. The old sgnl tool remains available.
+
+## Command inventory
+
+A command in this table has a Go implementation unless marked missing.
+Coverage of a name does not imply matching every flag, output value, error
+code or server response. Run `./signal-cli COMMAND --help` for option names.
+
+| Commands | Coverage and limits |
+| --- | --- |
+| version, listAccounts, link | Plain and JSON account listings. Link prints a device URI. Version includes a Go suffix. |
+| register, verify | Separate sessions, SMS or voice and CAPTCHA. No PIN recovery. Untested against live registration. |
+| unregister, deleteLocalAccountData | Registration guard and explicit override. Server deletion and unregistration have no live destructive tests. |
+| listDevices, updateDevice, removeDevice | Linked device names, IDs, last seen, rename and primary-only removal. Creation time may be zero for encrypted values. |
+| updateAccount, updateConfiguration | Device name and selected privacy and messaging preferences. Username management missing. |
+| listIdentities, trust | Version 2 safety numbers, serialized public keys, QR comparison and local verification status. No verification sync. |
+| getUserStatus, submitRateLimitChallenge | Phone discovery, username and username link lookup, CAPTCHA submission. |
+| listContacts, updateContact, removeContact, block, unblock | Contact names, local removal and synchronized blocking. Extended profile and nickname fields incomplete. |
+| sendContacts, sendSyncRequest | Binary contact records without avatars. Requests contacts, block lists, settings and keys. Group discovery uses storage. |
+| updateProfile | Name changes only. |
+| listGroups | Local group records. Member and permission details incomplete. |
+| send | Direct, group, note to self, attachments, view once, editing, quoting, mentions, formatting and link preview text. Advanced media options incomplete. |
+| sendTyping, sendReceipt, sendReaction, remoteDelete | Structured messages. |
+| sendPollCreate, sendPollVote, sendPollTerminate, sendPinMessage, sendUnpinMessage, sendAdminDelete | Structured data messages. Server permission checks and every recipient combination have not been tested live. |
+| sendMessageRequestResponse, sendPaymentNotification | Sync responses and payment receipt payloads. |
+| receive, getAttachment | Message envelopes and local attachment cache. The complete event and plain-text formats differ from Java. |
+| jsonRpc, daemon | Named parameters, batches, notifications, startLink and finishLink, receive subscriptions, Unix, TCP, HTTP and SSE. Error mapping and event fields are partial. |
+| startChangeNumber, finishChangeNumber, setPin, removePin, addDevice | Missing. |
+| joinGroup, updateGroup, quitGroup, terminateGroup | Missing. |
+| sendStory, getAvatar, uploadStickerPack, listStickerPacks, addStickerPack, getSticker | Missing. |
+
+## Automation
+
+Global options go before the command. Use `-o json` for JSON output.
+For multi-account JSON-RPC include `account` in the named parameters of
+account-specific methods. Streams use one JSON document per line. Use
+`subscribeReceive` and `unsubscribeReceive` on a manual stream. For example,
+
+```sh
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"listAccounts"}' |
+  ./signal-cli jsonRpc --receive-mode manual
+```
+
+HTTP serves GET /api/v1/check, POST /api/v1/rpc and GET /api/v1/events.
+SSE replay is limited to the last 1,000 in-memory events. Use data URIs
+for uploads through RPC. Local paths are accepted only from the CLI.
+Protect socket access. Running a daemon and a separate CLI receiver on the
+same account can interrupt delivery.
+
+Only the live service is supported. Extra Java global flags, proxy settings,
+full JSON schema compatibility and exact exception mapping remain open.
+
+## Validation
+
+The [work log](work-log.md) records offline tests and live checks with
+two Java primaries and two linked Go devices. These checks cover direct
+messaging, bidirectional file transfer, formatting, transcripts, device
+names, key sync and RPC transports. They do not establish full parity.

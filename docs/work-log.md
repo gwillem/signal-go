@@ -99,3 +99,8 @@
 - Followed Android's needsSync and multi-device checks. Direct messages now send a non-urgent transcript to linked devices using the original timestamp. Included the PNI identity when addressing a PNI. Added random padding to direct sync content.
 - The live daemon answered version over TCP and Unix sockets and the health check over HTTP. An HTTP JSON-RPC send reached the other account's SSE stream with bold formatting. Both Java primaries received their expected copies, including the sending account's transcript.
 - Extended the offline delivery test with a second signed pre-key bundle and assertions for transcript timing and urgency. Native tests passed.
+
+## 2026-12-26 · Archive verification and compatibility review
+
+- Added per-member format validation to libsignal-bin 4e261cf. Checked 1,442 Linux amd64 and 1,523 Linux arm64 objects, a small cross-compiled Darwin fixture and the negative mismatch case. actionlint passed. The local sibling dist/linux directory contains both Linux archives, the pinned header and verified checksums.
+- Updated the build instructions and upgrade skill. The skill validator passed. Compared the command registry against all 57 v0.14.11 command headings, documented the 42 implemented entry points and 15 missing ones, and corrected the README.
