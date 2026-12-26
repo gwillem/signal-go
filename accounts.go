@@ -347,3 +347,17 @@ func (c *Client) Avatar(ctx context.Context, kind, id string) ([]byte, error) {
 	}
 	return c.service.ProfileAvatar(ctx, id, key)
 }
+
+// AttachmentPointer identifies an encrypted file uploaded to the Signal CDN.
+type AttachmentPointer = proto.AttachmentPointer
+type Content = proto.Content
+type DataMessage = proto.DataMessage
+
+// SendStory posts an uploaded file to one group (hex ID) or to eligible
+// address book contacts when group is empty.
+func (c *Client) SendStory(ctx context.Context, group string, file *AttachmentPointer, replies bool, timestamp uint64) ([]string, error) {
+	if c.service == nil {
+		return nil, fmt.Errorf("client: not loaded")
+	}
+	return c.service.SendStory(ctx, group, file, replies, timestamp)
+}

@@ -74,6 +74,9 @@ func (s *Service) ReceiveMessages(ctx context.Context) iter.Seq2[Message, error]
 
 		wsEndpoint := s.wsURL + "/v1/websocket/"
 		headers := buildWebSocketHeaders(s.auth)
+		if s.receiveStories {
+			headers.Set("X-Signal-Receive-Stories", "true")
+		}
 		logf(s.logger, "connecting to WebSocket url=%s user=%s", wsEndpoint, s.auth.Username)
 		conn, err := signalws.DialPersistent(ctx, wsEndpoint, s.tlsConfig,
 			signalws.WithHeaders(headers),
@@ -308,6 +311,9 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 	}
 	if contentProto.TypingMessage != nil || contentProto.ReceiptMessage != nil || contentProto.StoryMessage != nil {
 		msg := &Message{Sender: senderACI, Device: senderDevice, Timestamp: time.UnixMilli(int64(env.GetTimestamp())), Typing: contentProto.TypingMessage, Receipt: contentProto.ReceiptMessage, Story: contentProto.StoryMessage}
+		if group := msg.Story.GetGroup(); group != nil {
+			r.populateGroupInfo(msg, group.MasterKey, int(group.GetRevision()))
+		}
 		if contact, err := r.dataStore.GetContactByACI(senderACI); err == nil && contact != nil {
 			msg.SenderNumber = contact.Number
 			msg.SenderName = contact.Name
@@ -351,6 +357,13 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 
 		// SyncMessage.Sent: message sent by our other device.
 		if sent := sm.GetSent(); sent != nil {
+			if story := sent.GetStoryMessage(); story != nil {
+				msg := &Message{Sender: senderACI, Device: senderDevice, Timestamp: time.UnixMilli(int64(sent.GetTimestamp())), Story: story, IsSync: true}
+				if group := story.GetGroup(); group != nil {
+					r.populateGroupInfo(msg, group.MasterKey, int(group.GetRevision()))
+				}
+				return msg, nil
+			}
 			dm := sent.GetMessage()
 			if sent.EditMessage != nil {
 				dm = sent.EditMessage.DataMessage

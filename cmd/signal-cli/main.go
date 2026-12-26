@@ -51,6 +51,7 @@ type account struct {
 	deleted   bool
 }
 type app struct {
+	receiveStories bool
 	dir, id, trust string
 	logger         *log.Logger
 	mu             sync.Mutex
@@ -58,7 +59,7 @@ type app struct {
 }
 
 func (a *app) newClient(extra ...client.Option) *client.Client {
-	return client.NewClient(append([]client.Option{client.WithDataDir(a.dir), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust)}, extra...)...)
+	return client.NewClient(append([]client.Option{client.WithDataDir(a.dir), client.WithReceiveStories(a.receiveStories), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust)}, extra...)...)
 }
 
 func (a *app) open(id string) (*account, error) {
@@ -73,7 +74,7 @@ func (a *app) open(id string) (*account, error) {
 		c = a.newClient()
 		err = c.Load()
 	} else {
-		c, err = client.Open(id, client.WithDataDir(a.dir), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust))
+		c, err = client.Open(id, client.WithDataDir(a.dir), client.WithReceiveStories(a.receiveStories), client.WithLogger(a.logger), client.WithTrustNewIdentities(a.trust))
 	}
 	if err != nil {
 		return nil, err
@@ -131,7 +132,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	default:
 		return fail(errors.New("invalid trust policy"))
 	}
-	a := &app{trust: g.get("trust-new-identities"), dir: g.get("data-dir"), id: g.get("account")}
+	a := &app{receiveStories: !p.yes("ignore-stories"), trust: g.get("trust-new-identities"), dir: g.get("data-dir"), id: g.get("account")}
 	if a.dir == "" {
 		a.dir = g.get("config")
 	}
@@ -358,6 +359,8 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 			rows = append(rows, object{"id": d.ID, "name": nullable(d.Name), "createdTimestamp": d.Created, "lastSeenTimestamp": d.LastSeen})
 			fmt.Fprintf(&text, "Device %d: %s\n", d.ID, d.Name)
 		}
+	case "sendStory":
+		return sendStory(ctx, c, p)
 	case "joinGroup", "updateGroup", "quitGroup", "terminateGroup":
 		return manageGroup(ctx, c, cmd, p)
 	case "listGroups":

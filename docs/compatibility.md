@@ -33,7 +33,8 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | startChangeNumber, finishChangeNumber, setPin, removePin, addDevice | Missing. |
 | joinGroup, updateGroup, quitGroup, terminateGroup | Group creation and editing, membership, permissions, link joins, leaving and termination. Pending invitation acceptance, conflict handling and storage-service writes incomplete. |
 | listStickerPacks, addStickerPack, getSticker | Authenticated manifest and sticker downloads, install and remove sync, and send --sticker. Pack links contain the decryption key. |
-| sendStory, uploadStickerPack | Missing. |
+| sendStory | Group files and personal stories. Personal recipients require matching local and synced address book records and exclude hidden and blocked contacts. Only group delivery tested live. |
+| uploadStickerPack | Missing. |
 
 ## Automation
 

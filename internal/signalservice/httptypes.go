@@ -93,6 +93,7 @@ type PreKeyEntity struct {
 
 // outgoingMessageList is the JSON body for PUT /v1/messages/{destination}.
 type outgoingMessageList struct {
+	story       bool
 	needsSync   *bool             // response flag owned by the current send, never serialized
 	Destination string            `json:"destination"`
 	Timestamp   uint64            `json:"timestamp"`

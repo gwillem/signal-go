@@ -51,6 +51,7 @@ var commands = map[string]string{
 	"sendContacts":               "",
 	"send":                       targets + " username:u+ attachment:a+ sticker view-once? message:m message-from-stdin? mention+ text-style+ quote-mention+ quote-text-style+ timestamp edit-timestamp no-urgent? quote-timestamp quote-author quote-message preview-url preview-title preview-description",
 	"sendReaction":               targets + " emoji:e target-author:a target-timestamp:t remove:r?",
+	"sendStory":                  "attachment:a group-id:g no-replies?",
 	"sendTyping":                 "group-id:g stop:s?",
 	"sendReceipt":                "target-timestamp:t+ type",
 	"remoteDelete":               "group-id:g+ target-timestamp:t",

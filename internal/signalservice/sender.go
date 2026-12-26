@@ -18,14 +18,14 @@ import (
 // Sender handles encrypting and delivering Signal messages. It operates
 // against store interfaces and uses callbacks for HTTP operations.
 type Sender struct {
-	needsSync                   *bool
-	online, nonUrgent, implicit bool
-	dataStore                   senderDataStore
-	cryptoStore                 senderCryptoStore
-	logger                      *log.Logger
-	debugDir                    string
-	localACI                    string
-	localDeviceID               int
+	needsSync                          *bool
+	online, nonUrgent, implicit, story bool
+	dataStore                          senderDataStore
+	cryptoStore                        senderCryptoStore
+	logger                             *log.Logger
+	debugDir                           string
+	localACI                           string
+	localDeviceID                      int
 
 	// Callbacks for HTTP operations (provided by Service).
 	getPreKeys           func(ctx context.Context, recipient string, deviceID int) (*PreKeyResponse, error)
@@ -322,6 +322,7 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 
 	// Send via sealed sender endpoint
 	msgList := &outgoingMessageList{
+		story:       snd.story,
 		needsSync:   snd.needsSync,
 		Destination: recipient,
 		Timestamp:   timestamp,

@@ -21,45 +21,48 @@ import (
 // Service provides high-level access to the Signal API.
 // It owns the transport, store, and authentication credentials.
 type Service struct {
-	transport     *Transport
-	store         *store.Store
-	sender        *Sender
-	groupSender   *GroupSender
-	auth          BasicAuth
-	localACI      string
-	localDeviceID int
-	wsURL         string
-	tlsConfig     *tls.Config
-	logger        *log.Logger
-	debugDir      string
-	receiving     atomic.Bool // guards against concurrent receiveMessages calls
+	receiveStories bool
+	transport      *Transport
+	store          *store.Store
+	sender         *Sender
+	groupSender    *GroupSender
+	auth           BasicAuth
+	localACI       string
+	localDeviceID  int
+	wsURL          string
+	tlsConfig      *tls.Config
+	logger         *log.Logger
+	debugDir       string
+	receiving      atomic.Bool // guards against concurrent receiveMessages calls
 }
 
 // ServiceConfig holds configuration for creating a Service.
 type ServiceConfig struct {
-	APIURL        string
-	WSURL         string
-	TLSConfig     *tls.Config
-	Store         *store.Store
-	Auth          BasicAuth
-	LocalACI      string
-	LocalDeviceID int
-	Logger        *log.Logger
-	DebugDir      string
+	ReceiveStories bool
+	APIURL         string
+	WSURL          string
+	TLSConfig      *tls.Config
+	Store          *store.Store
+	Auth           BasicAuth
+	LocalACI       string
+	LocalDeviceID  int
+	Logger         *log.Logger
+	DebugDir       string
 }
 
 // NewService creates a new Signal API service.
 func NewService(cfg ServiceConfig) *Service {
 	s := &Service{
-		transport:     NewTransport(cfg.APIURL, cfg.TLSConfig, cfg.Logger),
-		store:         cfg.Store,
-		auth:          cfg.Auth,
-		localACI:      cfg.LocalACI,
-		localDeviceID: cfg.LocalDeviceID,
-		wsURL:         cfg.WSURL,
-		tlsConfig:     cfg.TLSConfig,
-		logger:        cfg.Logger,
-		debugDir:      cfg.DebugDir,
+		receiveStories: cfg.ReceiveStories,
+		transport:      NewTransport(cfg.APIURL, cfg.TLSConfig, cfg.Logger),
+		store:          cfg.Store,
+		auth:           cfg.Auth,
+		localACI:       cfg.LocalACI,
+		localDeviceID:  cfg.LocalDeviceID,
+		wsURL:          cfg.WSURL,
+		tlsConfig:      cfg.TLSConfig,
+		logger:         cfg.Logger,
+		debugDir:       cfg.DebugDir,
 	}
 	s.sender = &Sender{
 		dataStore:     cfg.Store,
@@ -229,7 +232,13 @@ func (s *Service) SendSealedMessage(ctx context.Context, destination string, msg
 	}
 
 	accessKeyB64 := base64.StdEncoding.EncodeToString(accessKey)
-	respBody, status, err := s.transport.PutWithHeader(ctx, "/v1/messages/"+destination, body, "Unidentified-Access-Key", accessKeyB64)
+	var respBody []byte
+	var status int
+	if msg.story {
+		respBody, status, err = s.transport.Put(ctx, "/v1/messages/"+destination+"?story=true", body, nil)
+	} else {
+		respBody, status, err = s.transport.PutWithHeader(ctx, "/v1/messages/"+destination, body, "Unidentified-Access-Key", accessKeyB64)
+	}
 	if err != nil {
 		return fmt.Errorf("send sealed message: %w", err)
 	}
@@ -260,12 +269,14 @@ func (s *Service) SendSealedMessage(ctx context.Context, destination string, msg
 // SendMultiRecipientMessage sends a multi-recipient sealed sender message (SSv2).
 // body is the MRM binary blob from SealedSenderMultiRecipientEncrypt.
 // groupSendToken is the full token for the Group-Send-Token header.
-func (s *Service) SendMultiRecipientMessage(ctx context.Context, body []byte, groupSendToken []byte, timestamp uint64) error {
-	path := fmt.Sprintf("/v1/messages/multi_recipient?ts=%d&online=false&urgent=true&story=false", timestamp)
+func (s *Service) SendMultiRecipientMessage(ctx context.Context, body []byte, groupSendToken []byte, timestamp uint64, story bool) error {
+	path := fmt.Sprintf("/v1/messages/multi_recipient?ts=%d&online=false&urgent=%t&story=%t", timestamp, !story, story)
 
 	headers := map[string]string{
-		"Content-Type":     "application/vnd.signal-messenger.mrm",
-		"Group-Send-Token": base64.StdEncoding.EncodeToString(groupSendToken),
+		"Content-Type": "application/vnd.signal-messenger.mrm",
+	}
+	if !story {
+		headers["Group-Send-Token"] = base64.StdEncoding.EncodeToString(groupSendToken)
 	}
 
 	respBody, status, err := s.transport.PutBinary(ctx, path, body, headers)

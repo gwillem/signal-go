@@ -21,6 +21,10 @@ func uuidString(raw []byte, legacy string) string {
 	return legacy
 }
 
+func attachmentObject(f *proto.AttachmentPointer) object {
+	return object{"contentType": f.GetContentType(), "filename": f.GetFileName(), "size": f.GetSize(), "id": attachmentID(f), "width": f.GetWidth(), "height": f.GetHeight(), "caption": f.GetCaption(), "uploadTimestamp": f.GetUploadTimestamp(), "isVoiceNote": f.GetFlags()&1 != 0}
+}
+
 func envelope(c *client.Client, m client.Message) object {
 	when := m.Timestamp.UnixMilli()
 	e := object{"source": identifier(m.SenderNumber, m.Sender), "sourceNumber": nullable(m.SenderNumber), "sourceUuid": m.Sender, "sourceName": nullable(m.SenderName), "sourceDevice": m.Device, "timestamp": when}
@@ -35,7 +39,21 @@ func envelope(c *client.Client, m client.Message) object {
 		}
 		e["typingMessage"] = t
 	case m.Story != nil:
-		e["storyMessage"] = object{"allowsReplies": m.Story.GetAllowsReplies(), "textAttachment": m.Story.GetTextAttachment().GetText()}
+		story := object{"allowsReplies": m.Story.GetAllowsReplies()}
+		if m.GroupID != "" {
+			story["groupId"] = groupBase64(m.GroupID)
+		}
+		if file := m.Story.GetFileAttachment(); file != nil {
+			story["fileAttachment"] = attachmentObject(file)
+		}
+		if text := m.Story.GetTextAttachment(); text != nil {
+			story["textAttachment"] = object{"text": text.GetText()}
+		}
+		if m.IsSync {
+			e["syncMessage"] = object{"sentStoryMessage": story}
+		} else {
+			e["storyMessage"] = story
+		}
 	default:
 		dm := m.Data
 		data := object{"timestamp": when, "message": nullable(m.Body), "expiresInSeconds": dm.GetExpireTimer(), "viewOnce": dm.GetIsViewOnce()}
@@ -69,7 +87,7 @@ func envelope(c *client.Client, m client.Message) object {
 		if len(dm.GetAttachments()) > 0 {
 			var attachments []object
 			for _, f := range dm.Attachments {
-				attachments = append(attachments, object{"contentType": f.GetContentType(), "filename": f.GetFileName(), "size": f.GetSize(), "id": attachmentID(f), "width": f.GetWidth(), "height": f.GetHeight(), "caption": f.GetCaption(), "uploadTimestamp": f.GetUploadTimestamp(), "isVoiceNote": f.GetFlags()&1 != 0})
+				attachments = append(attachments, attachmentObject(f))
 			}
 			data["attachments"] = attachments
 		}
@@ -112,7 +130,11 @@ func processEvent(ctx context.Context, acc *account, p options, m client.Message
 	}
 	var warnings []error
 	if !p.yes("ignore-attachments") && !m.Data.GetIsViewOnce() {
-		for _, ptr := range m.Data.GetAttachments() {
+		files := m.Data.GetAttachments()
+		if file := m.Story.GetFileAttachment(); file != nil {
+			files = []*proto.AttachmentPointer{file}
+		}
+		for _, ptr := range files {
 			if err := acc.saveAttachment(ctx, ptr); err != nil {
 				warnings = append(warnings, err)
 			}

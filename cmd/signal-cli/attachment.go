@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	client "github.com/gwillem/signal-go"
 	"github.com/gwillem/signal-go/internal/proto"
@@ -143,4 +145,49 @@ func (acc *account) getAttachment(p options) (result, error) {
 		return result{}, err
 	}
 	return binaryResult(data), nil
+}
+
+func sendStory(ctx context.Context, c *client.Client, p options) (result, error) {
+	if !p.has("attachment") {
+		return result{}, fmt.Errorf("story attachment required")
+	}
+	var group string
+	var err error
+	if p.has("group-id") {
+		group, err = groupHex(p.get("group-id"))
+		if err != nil {
+			return result{}, err
+		}
+		g, err := c.RefreshGroup(ctx, group)
+		if err != nil {
+			return result{}, err
+		}
+		if g.Terminated || !slices.Contains(g.MemberACIs, c.ACI()) {
+			return result{}, fmt.Errorf("story requires membership in an active group")
+		}
+	}
+	data, name, kind, err := attachmentInput(p.get("attachment"))
+	if err != nil {
+		return result{}, err
+	}
+	if !strings.HasPrefix(kind, "image/") && !strings.HasPrefix(kind, "video/") {
+		return result{}, fmt.Errorf("stories require an image or video")
+	}
+	file, err := c.UploadAttachment(ctx, data, name, kind)
+	if err != nil {
+		return result{}, err
+	}
+	ts := uint64(time.Now().UnixMilli())
+	recipients, err := c.SendStory(ctx, group, file, !p.yes("no-replies"), ts)
+	if err != nil && len(recipients) == 0 {
+		return result{}, err
+	}
+	rows := []object{}
+	if group != "" {
+		rows = append(rows, object{"type": "SUCCESS", "groupId": p.get("group-id")})
+	}
+	for _, id := range recipients {
+		rows = append(rows, object{"type": "SUCCESS", "recipientAddress": address(c.LookupNumber(id), id)})
+	}
+	return result{object{"timestamp": ts, "results": rows}, fmt.Sprintln(ts)}, err
 }

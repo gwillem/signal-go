@@ -35,6 +35,7 @@ const (
 
 // Client is the main entry point for interacting with Signal.
 type Client struct {
+	receiveStories    bool
 	trustPolicy       string
 	provisioningURL   string
 	apiURL            string
@@ -68,15 +69,16 @@ func (c *Client) initService() {
 	c.store.SetLogger(c.logger)
 	c.store.SetTrustPolicy(c.trustPolicy)
 	c.service = signalservice.NewService(signalservice.ServiceConfig{
-		APIURL:        c.apiURL,
-		WSURL:         c.wsURL,
-		TLSConfig:     c.tlsConfig,
-		Store:         c.store,
-		Auth:          c.auth(),
-		LocalACI:      c.aci,
-		LocalDeviceID: c.deviceID,
-		Logger:        c.logger,
-		DebugDir:      c.debugDir,
+		ReceiveStories: c.receiveStories,
+		APIURL:         c.apiURL,
+		WSURL:          c.wsURL,
+		TLSConfig:      c.tlsConfig,
+		Store:          c.store,
+		Auth:           c.auth(),
+		LocalACI:       c.aci,
+		LocalDeviceID:  c.deviceID,
+		Logger:         c.logger,
+		DebugDir:       c.debugDir,
 	})
 }
 
@@ -173,6 +175,9 @@ func WithTLSConfig(tc *tls.Config) Option {
 func WithDBPath(path string) Option {
 	return func(c *Client) { c.dbPath = path }
 }
+
+// WithReceiveStories requests story envelopes on authenticated connections.
+func WithReceiveStories(enabled bool) Option { return func(c *Client) { c.receiveStories = enabled } }
 
 // WithLogger sets the logger for verbose output.
 // If not set, logging is disabled.

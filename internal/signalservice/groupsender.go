@@ -22,17 +22,18 @@ import (
 // operates against store interfaces and uses callbacks for HTTP operations
 // and cross-boundary Sender operations.
 type GroupSender struct {
-	dataStore     groupSenderDataStore
-	cryptoStore   cryptoStore
-	logger        *log.Logger
-	localACI      string
-	localDeviceID int
+	storyDistribution string // Only set on the per-send copy for a story.
+	dataStore         groupSenderDataStore
+	cryptoStore       cryptoStore
+	logger            *log.Logger
+	localACI          string
+	localDeviceID     int
 
 	// Callbacks for HTTP operations (provided by Service).
 	getPreKeys                func(ctx context.Context, recipient string, deviceID int) (*PreKeyResponse, error)
 	getSenderCertificate      func(ctx context.Context) ([]byte, error)
 	sendSealedHTTPMsg         func(ctx context.Context, destination string, msg *outgoingMessageList, accessKey []byte) error
-	sendMultiRecipientHTTPMsg func(ctx context.Context, body []byte, groupSendToken []byte, timestamp uint64) error
+	sendMultiRecipientHTTPMsg func(ctx context.Context, body []byte, groupSendToken []byte, timestamp uint64, story bool) error
 	fetchGroupDetails         func(ctx context.Context, group *store.Group) error
 
 	// Callbacks for Sender operations.
@@ -120,6 +121,11 @@ func (gs *GroupSender) sendGroupContent(ctx context.Context, groupID string, con
 		return fmt.Errorf("parse distribution ID %q: %w", group.DistributionID, err)
 	}
 	distributionID := [16]byte(distID)
+	if content.StoryMessage != nil {
+		storySender := *gs
+		storySender.storyDistribution = group.DistributionID
+		gs = &storySender
+	}
 
 	logf(gs.logger, "group send: distributionID=%s groupIdentifier=%x", group.DistributionID, groupIdentifier[:])
 
@@ -258,7 +264,10 @@ func (gs *GroupSender) sendGroupContent(ctx context.Context, groupID string, con
 	logf(gs.logger, "group send: encrypted message with sender key (type 7)")
 
 	// Step 3: Compute Group-Send-Token from endorsements
-	groupSendToken, err := gs.computeGroupSendToken(group, recipients, acct.ACI, secretParams)
+	var groupSendToken []byte
+	if gs.storyDistribution == "" {
+		groupSendToken, err = gs.computeGroupSendToken(group, recipients, acct.ACI, secretParams)
+	}
 	if err != nil {
 		logf(gs.logger, "group send: failed to compute group send token: %v", err)
 		// Fall back to per-recipient v1 sealed sender
@@ -390,7 +399,7 @@ func (gs *GroupSender) trySendMultiRecipient(
 	logf(gs.logger, "group send: MRM blob size=%d for %d addresses", len(mrmBlob), len(allAddrs))
 
 	// Send via multi_recipient endpoint.
-	return gs.sendMultiRecipientHTTPMsg(ctx, mrmBlob, groupSendToken, timestamp)
+	return gs.sendMultiRecipientHTTPMsg(ctx, mrmBlob, groupSendToken, timestamp, gs.storyDistribution != "")
 }
 
 // endorsementsExpired returns true if the group's endorsements are missing or expired.
@@ -620,6 +629,9 @@ func (gs *GroupSender) sendGroupSyncMessage(ctx context.Context, content *proto.
 
 	sent := sentTranscript(content, timestamp)
 	sent.UnidentifiedStatus = statuses
+	if content.StoryMessage != nil {
+		setStoryRecipients(sent, recipients, gs.storyDistribution)
+	}
 	contentBytes, err := pb.Marshal(&proto.Content{SyncMessage: &proto.SyncMessage{Sent: sent}})
 	if err != nil {
 		return fmt.Errorf("marshal sync message: %w", err)
