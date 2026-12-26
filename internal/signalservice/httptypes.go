@@ -14,8 +14,8 @@ type BasicAuth struct {
 
 // RegisterRequest is the JSON body for PUT /v1/devices/link.
 type RegisterRequest struct {
-	VerificationCode  string            `json:"verificationCode"`
-	AccountAttributes AccountAttributes `json:"accountAttributes"`
+	VerificationCode  string             `json:"verificationCode"`
+	AccountAttributes AccountAttributes  `json:"accountAttributes"`
 	ACISignedPreKey   SignedPreKeyEntity `json:"aciSignedPreKey"`
 	PNISignedPreKey   SignedPreKeyEntity `json:"pniSignedPreKey"`
 	ACIPqLastResort   KyberPreKeyEntity  `json:"aciPqLastResortPreKey"`
@@ -67,7 +67,7 @@ type RegisterResponse struct {
 // PreKeyUpload is the JSON body for PUT /v2/keys.
 type PreKeyUpload struct {
 	SignedPreKey    *SignedPreKeyEntity `json:"signedPreKey,omitempty"`
-	PqLastResortKey *KyberPreKeyEntity `json:"pqLastResortPreKey,omitempty"`
+	PqLastResortKey *KyberPreKeyEntity  `json:"pqLastResortPreKey,omitempty"`
 }
 
 // PreKeyResponse is the JSON response from GET /v2/keys/{destination}/{deviceId}.
@@ -78,8 +78,8 @@ type PreKeyResponse struct {
 
 // PreKeyDeviceInfo contains pre-key material for a single device.
 type PreKeyDeviceInfo struct {
-	DeviceID       int                `json:"deviceId"`
-	RegistrationID int                `json:"registrationId"`
+	DeviceID       int                 `json:"deviceId"`
+	RegistrationID int                 `json:"registrationId"`
 	SignedPreKey   *SignedPreKeyEntity `json:"signedPreKey"`
 	PreKey         *PreKeyEntity       `json:"preKey,omitempty"`
 	PqPreKey       *KyberPreKeyEntity  `json:"pqPreKey,omitempty"`
@@ -93,6 +93,7 @@ type PreKeyEntity struct {
 
 // outgoingMessageList is the JSON body for PUT /v1/messages/{destination}.
 type outgoingMessageList struct {
+	needsSync   *bool             // response flag owned by the current send, never serialized
 	Destination string            `json:"destination"`
 	Timestamp   uint64            `json:"timestamp"`
 	Messages    []outgoingMessage `json:"messages"`
@@ -162,8 +163,8 @@ type primaryRegistrationRequest struct {
 	SessionID             string             `json:"sessionId,omitempty"`
 	RecoveryPassword      string             `json:"recoveryPassword,omitempty"`
 	AccountAttributes     AccountAttributes  `json:"accountAttributes"`
-	ACIIdentityKey        string             `json:"aciIdentityKey"`        // base64
-	PNIIdentityKey        string             `json:"pniIdentityKey"`        // base64
+	ACIIdentityKey        string             `json:"aciIdentityKey"` // base64
+	PNIIdentityKey        string             `json:"pniIdentityKey"` // base64
 	ACISignedPreKey       SignedPreKeyEntity `json:"aciSignedPreKey"`
 	PNISignedPreKey       SignedPreKeyEntity `json:"pniSignedPreKey"`
 	ACIPqLastResortPreKey KyberPreKeyEntity  `json:"aciPqLastResortPreKey"`
@@ -196,11 +197,11 @@ type profileWrite struct {
 // profileResponse is the JSON response from GET /v1/profile/{aci}/{version}.
 type profileResponse struct {
 	IdentityKey                    string `json:"identityKey"`
-	Name                           string `json:"name"`                          // base64 encrypted
-	About                          string `json:"about"`                         // base64 encrypted
-	AboutEmoji                     string `json:"aboutEmoji"`                    // base64 encrypted
-	Avatar                         string `json:"avatar"`                        // CDN path
-	UnidentifiedAccess             string `json:"unidentifiedAccess"`            // base64
+	Name                           string `json:"name"`               // base64 encrypted
+	About                          string `json:"about"`              // base64 encrypted
+	AboutEmoji                     string `json:"aboutEmoji"`         // base64 encrypted
+	Avatar                         string `json:"avatar"`             // CDN path
+	UnidentifiedAccess             string `json:"unidentifiedAccess"` // base64
 	UnrestrictedUnidentifiedAccess bool   `json:"unrestrictedUnidentifiedAccess"`
 }
 
@@ -238,7 +239,7 @@ type sendGroupMessageResponse struct {
 
 // groupMismatchedDevices represents a single recipient's device mismatch in a multi-recipient 409.
 type groupMismatchedDevices struct {
-	UUID    string              `json:"uuid"`
+	UUID    string                 `json:"uuid"`
 	Devices mismatchedDevicesError `json:"devices"`
 }
 
@@ -254,7 +255,7 @@ func (e *groupMismatchedDevicesError) Error() string {
 
 // groupStaleDevices represents a single recipient's stale devices in a multi-recipient 410.
 type groupStaleDevices struct {
-	UUID    string         `json:"uuid"`
+	UUID    string            `json:"uuid"`
 	Devices staleDevicesError `json:"devices"`
 }
 

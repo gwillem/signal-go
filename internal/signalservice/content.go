@@ -3,7 +3,9 @@ package signalservice
 import (
 	"context"
 	"fmt"
+	"strings"
 
+	"github.com/google/uuid"
 	"github.com/gwillem/signal-go/internal/libsignal"
 	"github.com/gwillem/signal-go/internal/proto"
 	pb "google.golang.org/protobuf/proto"
@@ -54,6 +56,8 @@ func (s *Service) SendContent(ctx context.Context, target string, group bool, co
 		return s.groupSender.sendGroupContent(ctx, target, msg, timestamp)
 	}
 	snd := *s.sender
+	needsSync := s.localDeviceID > 1
+	snd.needsSync = &needsSync
 	snd.nonUrgent = noUrgent || msg.ReceiptMessage != nil || msg.TypingMessage != nil
 	snd.online = msg.TypingMessage != nil
 	snd.implicit = msg.ReceiptMessage != nil || msg.TypingMessage != nil
@@ -74,12 +78,32 @@ func (s *Service) SendContent(ctx context.Context, target string, group bool, co
 	if msg.SyncMessage != nil && target != s.localACI {
 		return fmt.Errorf("sync target must be local account")
 	}
+	if msg.SyncMessage != nil {
+		padSync(msg.SyncMessage)
+	}
 	raw, err := pb.Marshal(msg)
 	if err != nil {
 		return err
 	}
 	dumpContent(snd.debugDir, "send", target, timestamp, raw, snd.logger)
-	return snd.sendWithSealedFallback(ctx, target, raw, timestamp)
+	if err = snd.sendWithSealedFallback(ctx, target, raw, timestamp); err != nil {
+		return err
+	}
+	if target == s.localACI || dataMessage(msg) == nil {
+		return nil
+	}
+	if !needsSync {
+		devices, _ := snd.dataStore.GetDevices(s.localACI)
+		needsSync = len(devices) > 0
+	}
+	if needsSync {
+		// Delivery already succeeded. Do not retry the original message if
+		// a linked device is unavailable while sending its transcript.
+		if err := snd.syncDirect(ctx, target, msg, timestamp); err != nil {
+			logf(s.logger, "sent transcript failed: %v", err)
+		}
+	}
+	return nil
 }
 
 func (snd *Sender) contentHint() uint32 {
@@ -87,4 +111,50 @@ func (snd *Sender) contentHint() uint32 {
 		return libsignal.ContentHintImplicit
 	}
 	return libsignal.ContentHintResendable
+}
+
+func (snd *Sender) syncDirect(ctx context.Context, target string, content *proto.Content, timestamp uint64) error {
+	id, err := uuid.Parse(strings.TrimPrefix(target, "PNI:"))
+	if err != nil {
+		return err
+	}
+	dest := id[:]
+	status := &proto.SyncMessage_Sent_UnidentifiedDeliveryStatus{Unidentified: pb.Bool(false)}
+	if strings.HasPrefix(target, "PNI:") {
+		dest = append([]byte{1}, dest...)
+		addr, err := libsignal.NewAddress(target, 1)
+		if err != nil {
+			return err
+		}
+		defer addr.Destroy()
+		key, err := snd.cryptoStore.GetIdentityKey(addr)
+		if err != nil {
+			return err
+		}
+		if key != nil {
+			defer key.Destroy()
+			status.DestinationPniIdentityKey, err = key.Serialize()
+			if err != nil {
+				return err
+			}
+		}
+	}
+	status.DestinationServiceIdBinary = dest
+	sent := sentTranscript(content, timestamp)
+	sent.DestinationServiceIdBinary = dest
+	sent.UnidentifiedStatus = []*proto.SyncMessage_Sent_UnidentifiedDeliveryStatus{status}
+	if contact, err := snd.dataStore.GetContactByACI(target); err == nil && contact != nil && contact.Number != "" {
+		sent.DestinationE164 = &contact.Number
+	}
+	sync := &proto.SyncMessage{Sent: sent}
+	padSync(sync)
+	raw, err := pb.Marshal(&proto.Content{SyncMessage: sync})
+	if err != nil {
+		return err
+	}
+	sender := *snd
+	sender.nonUrgent = true
+	sender.implicit = true
+	sender.needsSync = nil
+	return sender.sendEncryptedMessageWithTimestamp(ctx, snd.localACI, raw, timestamp)
 }

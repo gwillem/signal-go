@@ -71,15 +71,19 @@ func (s *Service) RequestSync(ctx context.Context) error {
 }
 
 func (s *Service) sendSync(ctx context.Context, sync *proto.SyncMessage) error {
-	var size [2]byte
-	rand.Read(size[:])
-	sync.Padding = make([]byte, 1+binary.BigEndian.Uint16(size[:])%512)
-	rand.Read(sync.Padding)
+	padSync(sync)
 	data, err := pb.Marshal(&proto.Content{SyncMessage: sync})
 	if err != nil {
 		return err
 	}
 	return s.sendEncryptedMessage(ctx, s.localACI, data)
+}
+
+func padSync(sync *proto.SyncMessage) {
+	var size [2]byte
+	rand.Read(size[:])
+	sync.Padding = make([]byte, 1+binary.BigEndian.Uint16(size[:])%512)
+	rand.Read(sync.Padding)
 }
 
 func contactStream(rows []store.Contact) ([]byte, error) {

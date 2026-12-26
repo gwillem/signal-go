@@ -93,3 +93,9 @@
 
 - Manual subscriptions now start a receiver only for the requested account. Number and ACI selectors share one connection. Automatic subscriptions include newly linked accounts and stdio registers for events before opening the receiver.
 - Added a no-network test for selector aliases and cancellation. The native race suite passed.
+
+## 2026-12-26 · Direct-message transcripts and transport interoperability
+
+- Followed Android's needsSync and multi-device checks. Direct messages now send a non-urgent transcript to linked devices using the original timestamp. Included the PNI identity when addressing a PNI. Added random padding to direct sync content.
+- The live daemon answered version over TCP and Unix sockets and the health check over HTTP. An HTTP JSON-RPC send reached the other account's SSE stream with bold formatting. Both Java primaries received their expected copies, including the sending account's transcript.
+- Extended the offline delivery test with a second signed pre-key bundle and assertions for transcript timing and urgency. Native tests passed.

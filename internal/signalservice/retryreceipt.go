@@ -295,6 +295,7 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 	}
 
 	msgList := &outgoingMessageList{
+		needsSync:   snd.needsSync,
 		Destination: recipient,
 		Timestamp:   timestamp,
 		Messages:    messages,

@@ -9,8 +9,10 @@ import (
 	"log"
 	"net/http"
 	"sync/atomic"
+	"time"
 
 	"github.com/gwillem/signal-go/internal/libsignal"
+	"github.com/gwillem/signal-go/internal/proto"
 	"github.com/gwillem/signal-go/internal/signalcrypto"
 	"github.com/gwillem/signal-go/internal/store"
 )
@@ -197,6 +199,7 @@ func (s *Service) SendMessage(ctx context.Context, destination string, msg *outg
 
 	switch status {
 	case http.StatusOK, http.StatusCreated:
+		msg.readSyncFlag(respBody)
 		return nil
 	case http.StatusGone: // 410
 		var parsed struct {
@@ -232,6 +235,7 @@ func (s *Service) SendSealedMessage(ctx context.Context, destination string, msg
 
 	switch status {
 	case http.StatusOK, http.StatusCreated, http.StatusAccepted, http.StatusNoContent:
+		msg.readSyncFlag(respBody)
 		return nil
 	case http.StatusConflict: // 409
 		var mismatch mismatchedDevicesError
@@ -491,7 +495,7 @@ func (s *Service) SendTextMessage(ctx context.Context, recipient, text string) e
 	if isGroupID(recipient) {
 		return s.SendGroupMessage(ctx, recipient, text)
 	}
-	return s.sender.sendTextMessage(ctx, recipient, text)
+	return s.SendContent(ctx, recipient, false, &proto.Content{DataMessage: &proto.DataMessage{Body: &text}}, uint64(time.Now().UnixMilli()), false, false)
 }
 
 // SendGroupMessage sends a text message to a group.
@@ -526,4 +530,18 @@ func isGroupID(s string) bool {
 		}
 	}
 	return true
+}
+
+// A missing or malformed response body cannot turn an accepted send into a
+// failure, which would risk a duplicate delivery on retry.
+func (msg *outgoingMessageList) readSyncFlag(body []byte) {
+	if msg.needsSync == nil {
+		return
+	}
+	var result struct {
+		NeedsSync bool `json:"needsSync"`
+	}
+	if json.Unmarshal(body, &result) == nil && result.NeedsSync {
+		*msg.needsSync = true
+	}
 }

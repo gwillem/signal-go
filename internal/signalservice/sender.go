@@ -18,6 +18,7 @@ import (
 // Sender handles encrypting and delivering Signal messages. It operates
 // against store interfaces and uses callbacks for HTTP operations.
 type Sender struct {
+	needsSync                   *bool
 	online, nonUrgent, implicit bool
 	dataStore                   senderDataStore
 	cryptoStore                 senderCryptoStore
@@ -321,6 +322,7 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 
 	// Send via sealed sender endpoint
 	msgList := &outgoingMessageList{
+		needsSync:   snd.needsSync,
 		Destination: recipient,
 		Timestamp:   timestamp,
 		Messages:    messages,
