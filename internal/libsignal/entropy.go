@@ -32,3 +32,14 @@ func StorageMasterKey(pool string) ([]byte, error) {
 	}
 	return C.GoBytes(unsafe.Pointer(&out), 32), nil
 }
+
+// GenerateAccountEntropyPool generates the primary account secret from which
+// libsignal derives the master key shared with linked devices.
+func GenerateAccountEntropyPool() (string, error) {
+	var out C.SignalCStringPtr
+	if err := wrapError(C.signal_account_entropy_pool_generate(&out)); err != nil {
+		return "", err
+	}
+	defer C.signal_free_string(out)
+	return C.GoString((*C.char)(unsafe.Pointer(out))), nil
+}

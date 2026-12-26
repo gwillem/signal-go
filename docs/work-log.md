@@ -145,3 +145,8 @@
 
 - Checked Signal-Android story creation, chat and group authorization, DistributionId and RecipientTable. Added file stories, sync manifests, story-specific authorization, receive filtering and attachment download. Personal delivery uses eligible contacts present both locally and in encrypted storage. Added visibility and HTTP tests and passed the native suite.
 - A first group story was accepted but absent from receive. Removed the hard-coded opt-out for CLI connections while preserving the library default. Retested with a 68-byte PNG and verified the group ID, file size and disabled replies on the peer. No personal broadcast was sent.
+
+## 2026-12-26 · Primary device linking
+
+- Checked Android LinkDeviceApi, PrimaryProvisioningCipher and MediaRootBackupKey. Added addDevice to the CLI and RPC for primary accounts, generated persistent primary entropy with libsignal and encrypted the provisioning envelope through its v1 API. Existing primary secrets are never silently replaced.
+- Tested the authenticated verification and provisioning requests against a local HTTP server. The secondary decrypted and parsed the resulting envelope, and permission and malformed URI checks passed. Native tests passed. The two live Go devices are secondaries.

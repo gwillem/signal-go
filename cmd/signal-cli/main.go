@@ -275,6 +275,8 @@ func (a *app) execute(ctx context.Context, id, cmd string, p options) (result, e
 	}
 	c := acc.Client
 	switch cmd {
+	case "addDevice":
+		return empty(), c.AddDevice(ctx, p.get("uri"))
 	case "updateDevice", "removeDevice":
 		device, err := p.integer("device-id", 0)
 		if err != nil || device < 1 || device > 127 {

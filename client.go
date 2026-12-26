@@ -402,6 +402,9 @@ func (c *Client) completeRegistration(ctx context.Context, number string, reg *s
 		PNIIdentityKeyPublic:  reg.PNIIdentityKeyPublic,
 		ProfileKey:            signalservice.GenerateProfileKey(),
 	}
+	if err := signalservice.InitPrimarySecrets(acct); err != nil {
+		return fmt.Errorf("client: primary secrets: %w", err)
+	}
 	if err := c.store.SaveAccount(acct); err != nil {
 		return fmt.Errorf("client: save account: %w", err)
 	}

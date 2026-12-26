@@ -110,3 +110,11 @@ func (c *Client) DeleteLocalAccountData(ignoreRegistered bool) error {
 	}
 	return nil
 }
+
+// AddDevice authorizes a new secondary from its private device link URI.
+func (c *Client) AddDevice(ctx context.Context, uri string) error {
+	if c.service == nil {
+		return errors.New("client: not loaded")
+	}
+	return c.service.AddDevice(ctx, uri)
+}

@@ -16,7 +16,7 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | version, listAccounts, link | Plain and JSON account listings. Link prints a device URI. Version includes a Go suffix. |
 | register, verify | Separate sessions, SMS or voice and CAPTCHA. No PIN recovery. Untested against live registration. |
 | unregister, deleteLocalAccountData | Registration guard and explicit override. Server deletion and unregistration have no live destructive tests. |
-| listDevices, updateDevice, removeDevice | Linked device names, IDs, last seen, rename and primary-only removal. Creation time may be zero for encrypted values. |
+| listDevices, updateDevice, removeDevice, addDevice | Primary-side v1 device links.  Linked device names, IDs, last seen, rename and primary-only removal. Creation time may be zero for encrypted values. |
 | updateAccount, updateConfiguration | Device name and selected privacy and messaging preferences. Username management missing. |
 | listIdentities, trust | Version 2 safety numbers, serialized public keys, QR comparison and local verification status. No verification sync. |
 | getUserStatus, submitRateLimitChallenge | Phone discovery, username and username link lookup, CAPTCHA submission. |
@@ -30,7 +30,7 @@ code or server response. Run `./signal-cli COMMAND --help` for option names.
 | sendMessageRequestResponse, sendPaymentNotification | Sync responses and payment receipt payloads. |
 | receive, getAttachment | Message envelopes and local attachment cache. The complete event and plain-text formats differ from Java. |
 | jsonRpc, daemon | Named parameters, batches, notifications, startLink and finishLink, receive subscriptions, Unix, TCP, HTTP and SSE. Error mapping and event fields are partial. |
-| startChangeNumber, finishChangeNumber, setPin, removePin, addDevice | Missing. |
+| startChangeNumber, finishChangeNumber, setPin, removePin | Missing. |
 | joinGroup, updateGroup, quitGroup, terminateGroup | Group creation and editing, membership, permissions, link joins, leaving and termination. Pending invitation acceptance, conflict handling and storage-service writes incomplete. |
 | listStickerPacks, addStickerPack, getSticker | Authenticated manifest and sticker downloads, install and remove sync, and send --sticker. Pack links contain the decryption key. |
 | sendStory | Group files and personal stories. Personal recipients require matching local and synced address book records and exclude hidden and blocked contacts. Only group delivery tested live. |

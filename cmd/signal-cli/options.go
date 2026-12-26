@@ -25,6 +25,7 @@ var commands = map[string]string{
 	"terminateGroup":             "group-id:g",
 	"unregister":                 "delete-account?",
 	"deleteLocalAccountData":     "ignore-registered?",
+	"addDevice":                  "uri",
 	"removeDevice":               "device-id:d",
 	"updateDevice":               "device-id:d device-name:n",
 	"block":                      "group-id:g+",
