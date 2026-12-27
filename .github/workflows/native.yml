@@ -1,12 +1,41 @@
 name: Native signal-cli builds
 on:
+  push:
+    tags: ['v[0-9]*']
   workflow_dispatch:
+    inputs:
+      preview_tag:
+        description: Optional version to test release packaging without publishing (e.g. v0.10.0-rc.1)
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 jobs:
+  prepare:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s scripts -v
+      - id: version
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.preview_tag }}
+        run: |
+          if [[ -n "$TAG" ]]; then
+            version=$(python3 scripts/release.py version "$TAG")
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          fi
+
   native:
+    needs: prepare
     name: ${{ matrix.platform }}
     strategy:
       fail-fast: false
@@ -25,6 +54,7 @@ jobs:
     env:
       PLATFORM: ${{ matrix.platform }}
       TARGET: ${{ matrix.target }}
+      CLI_VERSION: ${{ needs.prepare.outputs.version }}
       CGO_ENABLED: '1'
       MACOSX_DEPLOYMENT_TARGET: '14.0'
       CARGO_BUILD_JOBS: '2'
@@ -36,42 +66,102 @@ jobs:
         with:
           go-version: '1.27.5'
           cache: false
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake clang llvm libclang-dev musl-tools protobuf-compiler libprotobuf-dev
-      - name: Install macOS dependencies
-        if: runner.os == 'macOS'
-        run: |
-          brew install protobuf llvm
-          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
       - name: Check platform and fetch pinned Rust source
         run: |
           test "$(go env GOOS)-$(go env GOARCH)" = "$PLATFORM"
           tag=$(awk '$1 == "LIBSIGNAL_VERSION" {print $3}' Makefile)
           git submodule update --init --depth=1 build/libsignal
           git -C build/libsignal fetch --depth=1 origin tag "$tag"
-          rustup toolchain install "$(cat build/libsignal/rust-toolchain)" --profile minimal --target "$TARGET"
-      - name: Build native libsignal and test the Go bindings
+          make header
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux' && !env.CLI_VERSION
         run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang llvm libclang-dev musl-tools protobuf-compiler libprotobuf-dev
+      - name: Install macOS build dependencies
+        if: runner.os == 'macOS' && !env.CLI_VERSION
+        run: |
+          brew install protobuf llvm
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+      - name: Build native libsignal from source
+        if: env.CLI_VERSION == ''
+        run: |
+          rustup toolchain install "$(cat build/libsignal/rust-toolchain)" --profile minimal --target "$TARGET"
           make deps
+      - name: Verify and install the released libsignal archive
+        if: env.CLI_VERSION != ''
+        run: |
+          tag=$(awk '$1 == "LIBSIGNAL_VERSION" {print $3}' Makefile)
+          lock=$(curl -fsSL --retry 3 "https://raw.githubusercontent.com/gwillem/libsignal-bin/refs/tags/$tag/libsignal.lock")
+          test "$lock" = "$tag $(git rev-parse HEAD:build/libsignal)"
+          make deps-download-native
+          cmp internal/libsignal/lib/libsignal-ffi.h build/libsignal/swift/Sources/SignalFfi/signal_ffi.h
+      - name: Test bindings and build CLI
+        run: |
           make test TEST_FLAGS='-count=1 -vet=all -tags ffitrack'
           make signal-cli
           ./signal-cli --version
-      - name: Package native executable and FFI archive
+          if [[ -n "$CLI_VERSION" ]]; then
+            test "$(./signal-cli --version)" = "signal-cli $CLI_VERSION"
+          fi
+      - name: Package native executable
         run: |
           mkdir dist
-          tar -czf "dist/signal-cli-$PLATFORM.tar.gz" signal-cli LICENSE
-          cp internal/libsignal/lib/libsignal-ffi.h dist/
-          cp "internal/libsignal/lib/$PLATFORM/libsignal_ffi.a" "dist/libsignal_ffi-$PLATFORM.a"
+          COPYFILE_DISABLE=1 tar -czf "dist/signal-cli-$PLATFORM.tar.gz" signal-cli LICENSE
+          if [[ -z "$CLI_VERSION" ]]; then
+            cp internal/libsignal/lib/libsignal-ffi.h dist/
+            cp "internal/libsignal/lib/$PLATFORM/libsignal_ffi.a" "dist/libsignal_ffi-$PLATFORM.a"
+          fi
           git rev-parse HEAD > dist/signal-go.commit
           git -C build/libsignal rev-parse HEAD > dist/libsignal.commit
           cd dist
-          shasum -a 256 ./*.a ./*.h ./*.tar.gz ./*.commit > SHA256SUMS
+          shasum -a 256 * > SHA256SUMS
           shasum -a 256 -c SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: signal-cli-${{ matrix.platform }}
           path: dist/*
           if-no-files-found: error
+
+  package:
+    needs: [prepare, native]
+    if: needs.prepare.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: signal-cli-*
+          path: artifacts
+      - name: Verify source revisions and assemble release
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: python3 scripts/release.py stage "$TAG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release/*
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      - name: Publish the tested tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd release && sha256sum --strict -c SHA256SUMS)
+          python3 scripts/release.py publish "$GITHUB_REF_NAME"

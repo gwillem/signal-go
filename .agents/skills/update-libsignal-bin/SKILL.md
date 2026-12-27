@@ -65,16 +65,25 @@ for Darwin validation. Update docs/work-log.md. Commit the lock and workflow cha
 then stage the submodule gitlink, version, bindings, tests and docs here.
 Report tests and platforms actually verified.
 
-## Publish only when requested
+## Release checks
 
-Follow the sibling README. Use the build-only dispatch first. Match run ID,
-source branch, head SHA and dispatch time before downloading the release
-artifact. Verify SHA256SUMS, compare the header to the pinned source, and
-test the target archive in signal-go. If the run failed, identify the failing
-step before retrying. Stop publication on any mismatch, failed test, existing
-release, or missing permission. Never overwrite an existing release.
+A lock change on libsignal-bin main starts a release build automatically.
+Treat merging that PR or pushing a changed lock to main as publication.
+Confirm authorization first. Do not mark drafts ready, merge, or push tags
+without authorization.
 
-With publication authorized, run the publish dispatch on the tested main
-commit and monitor that specific run. Verify the release tag and all five
-assets. Run `make deps-download` and repeat `make test TEST_FLAGS=-count=1`
+Follow the sibling README. Inspect the proposal builds or run a build-only
+dispatch first. Match run ID, source branch, head SHA and dispatch time
+before downloading the release artifact. Verify SHA256SUMS, compare the
+header to the pinned source and test the target archive in signal-go.
+Identify the failing step before retrying. Stop publication on any mismatch,
+failed test, existing tag or missing permission. Never overwrite an existing
+release.
+
+Monitor the push workflow for the approved merge commit. For an authorized
+bootstrap or recovery with no tag, use the manual publish dispatch on
+the tested main revision. Verify the release tag and all five assets.
+Run `make deps-download` and repeat `make test TEST_FLAGS=-count=1`
 against the published artifacts. Record the release URL and tested platforms.
+Use the separate signal-go preview workflow to exercise CLI packaging
+without creating a CLI tag.

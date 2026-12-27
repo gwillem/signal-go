@@ -21,6 +21,7 @@ g++. The macOS deployment target is 14.0.
 
 After the matching release is published, `make deps-download` downloads
 all three archives and the C header and checks SHA256SUMS before installing.
+Use `make deps-download-native` for the current host only.
 The checksum file is from the same release and checks transfer integrity.
 Use the source build for unpublished versions. Use `make test TEST_FLAGS=-race`
 for race detection.
@@ -49,14 +50,12 @@ and rebuild.
 
 ## GitHub-hosted native builds
 
-The manual [native workflow](../.github/workflows/native.yml) builds from
-the pinned submodule without a published libsignal-bin release. It uses
-macos-15 on Apple silicon and native Ubuntu amd64 and arm64 runners. A local
-Mac is unnecessary. The workflow only reads repository contents and uploads
-workflow artifacts. It does not publish a release or use Signal accounts.
-
-Once the workflow is on the default branch and remote execution is authorized,
-use **Actions → Native signal-cli builds → Run workflow**, or run
+With no inputs, the [native workflow](../.github/workflows/native.yml)
+builds libsignal from the pinned source on macOS 15 Apple silicon and
+native Ubuntu amd64 and arm64 runners. This mode works before a matching
+libsignal-bin release exists. Each platform artifact contains the CLI
+tarball, static library, header, source revisions and checksums. Manual
+runs never publish releases or use live accounts.
 
 ```sh
 gh workflow run native.yml --ref main
@@ -66,12 +65,40 @@ gh run download "$RUN_ID" -n signal-cli-darwin-arm64 -D dist/darwin-arm64
 (cd dist/darwin-arm64 && shasum -a 256 -c SHA256SUMS)
 ```
 
-Choose the run ID for the reviewed commit. Each platform artifact contains
-a tarball preserving the executable bit, the static FFI archive, header,
-source revisions and checksums. The macOS executable is not notarized.
-The separate libsignal-bin workflow packages the three archives for release.
+## CLI releases
 
-See the [pure Go feasibility review](pure-go.md) for the current CGO dependencies.
+Push a new signal-go version tag such as `v0.10.0` on a reviewed commit
+to release all three binaries. Tags must have three numeric components
+and may include a prerelease suffix like `-rc.1`. A prerelease stays off
+the latest release link. Use a fresh tag for a new build. The release job
+checks that the tag still points to the built commit.
+
+First verify the [libsignal-bin release](update-libsignal.md) exists for
+the pinned libsignal revision. Run a read-only preview against the intended
+commit, using the proposed tag as the preview input. Choose the run ID
+that matches the ref and commit.
+
+```sh
+gh workflow run native.yml --ref main -f preview_tag=v0.10.0-rc.1
+gh run list --workflow native.yml --event workflow_dispatch
+gh run watch "$RUN_ID" --exit-status
+gh run download "$RUN_ID" -n release -D dist/preview
+(cd dist/preview && shasum -a 256 -c SHA256SUMS)
+```
+
+Preview and tag builds verify the libsignal-bin lock against the submodule,
+check the downloaded archive digest and compare the header to the pinned
+source. Each native job runs tests with vet and ownership checks, builds
+the CLI and checks its version. The version is the signal-go tag without
+the leading v. Unversioned builds retain the development version.
+
+The packaging job checks source revisions, digests, archive members and
+the executable bit. Only a tag push can run the write job. It publishes
+`SHA256SUMS` and three archives named `signal-cli-<tag>-<platform>.tar.gz`.
+Each archive contains `signal-cli` and `LICENSE`. The macOS executable is
+not notarized. On Linux, the CLI needs glibc and the C++ runtime.
+
+See the [pure Go feasibility review](pure-go.md) for native dependencies.
 
 ## Maintainer checks
 
