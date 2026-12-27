@@ -42,7 +42,7 @@ jobs:
       matrix:
         include:
           - platform: darwin-arm64
-            os: macos-26
+            os: macos-15
             target: aarch64-apple-darwin
           - platform: linux-amd64
             os: ubuntu-24.04

@@ -51,7 +51,7 @@ and rebuild.
 ## GitHub-hosted native builds
 
 With no inputs, the [native workflow](../.github/workflows/native.yml)
-builds libsignal from the pinned source on macOS 26 Apple silicon and
+builds libsignal from the pinned source on macOS 15 Apple silicon and
 native Ubuntu amd64 and arm64 runners. This mode works before a matching
 libsignal-bin release exists. Each platform artifact contains the CLI
 tarball, static library, header, source revisions and checksums. Manual
