@@ -37,17 +37,12 @@ func ProfileKeyGetVersion(profileKey []byte, aci string) (string, error) {
 	serviceID[0] = 0x00
 	copy(serviceID[1:], aciUUID[:])
 
-	var pkArray C.SignalType_FixedArray32_uint8_t
-	for i := range ProfileKeyLen {
-		pkArray[i] = C.uchar(profileKey[i])
-	}
-
 	var versionOut C.SignalType_FixedArray64_uint8_t
 
 	err = wrapError(C.signal_profile_key_get_profile_key_version(
 		&versionOut,
-		&pkArray,
-		(*C.SignalType_FixedArray17_uint8_t)(unsafe.Pointer(&serviceID[0])),
+		C.SignalType_ConstPointer_FixedArray32_uint8_t(unsafe.Pointer(&profileKey[0])),
+		C.SignalType_ConstPointer_FixedArray17_uint8_t(unsafe.Pointer(&serviceID[0])),
 	))
 	if err != nil {
 		return "", fmt.Errorf("get profile key version: %w", err)
@@ -79,17 +74,12 @@ func ProfileKeyGetCommitment(profileKey []byte, aci string) ([]byte, error) {
 	serviceID[0] = 0x00
 	copy(serviceID[1:], aciUUID[:])
 
-	var pkArray C.SignalType_FixedArray32_uint8_t
-	for i := range ProfileKeyLen {
-		pkArray[i] = C.uchar(profileKey[i])
-	}
-
 	var commitmentOut C.SignalType_FixedArray97_uint8_t
 
 	err = wrapError(C.signal_profile_key_get_commitment(
 		&commitmentOut,
-		&pkArray,
-		(*C.SignalType_FixedArray17_uint8_t)(unsafe.Pointer(&serviceID[0])),
+		C.SignalType_ConstPointer_FixedArray32_uint8_t(unsafe.Pointer(&profileKey[0])),
+		C.SignalType_ConstPointer_FixedArray17_uint8_t(unsafe.Pointer(&serviceID[0])),
 	))
 	if err != nil {
 		return nil, fmt.Errorf("get profile key commitment: %w", err)
