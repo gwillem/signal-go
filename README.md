@@ -19,7 +19,9 @@ binaries include `signal-cli-<tag>-<platform>.tar.gz` for `linux-amd64`,
 `linux-arm64` and `darwin-arm64`. Download the matching archive and
 `SHA256SUMS`, verify the checksum and extract the archive. Release binaries
 report their signal-go version. The compatibility target remains signal-cli
-0.14.11. See [release instructions](docs/building.md#cli-releases).
+0.14.11. The v0.10.0 Linux binaries require glibc 2.39 or newer and the
+C++ runtime. The Apple silicon binary requires macOS 14 or newer and is
+not notarized. See [release instructions](docs/building.md#cli-releases).
 
 To build locally, use Go 1.27.4 or 1.27.5. Install the
 [build dependencies](docs/building.md). With a matching libsignal-bin
