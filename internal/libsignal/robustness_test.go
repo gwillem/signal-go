@@ -246,10 +246,10 @@ func TestDoubleDestroy(t *testing.T) {
 		defer bobAddr.Destroy()
 		bobBundle := bob.buildPreKeyBundle(t)
 		defer bobBundle.Destroy()
-		if err := ProcessPreKeyBundle(bobBundle, bobAddr, alice.sessionStore, alice.identityStore, time.Now()); err != nil {
+		if err := ProcessPreKeyBundle(bobBundle, bobAddr, testLocalAddress(t), alice.sessionStore, alice.identityStore, time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		ct, err := Encrypt([]byte("test"), bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+		ct, err := Encrypt([]byte("test"), bobAddr, testLocalAddress(t), alice.sessionStore, alice.identityStore, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -267,7 +267,7 @@ func TestDoubleDestroy(t *testing.T) {
 		defer bobAddr.Destroy()
 		bobBundle := bob.buildPreKeyBundle(t)
 		defer bobBundle.Destroy()
-		if err := ProcessPreKeyBundle(bobBundle, bobAddr, alice.sessionStore, alice.identityStore, time.Now()); err != nil {
+		if err := ProcessPreKeyBundle(bobBundle, bobAddr, testLocalAddress(t), alice.sessionStore, alice.identityStore, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		session, err := alice.sessionStore.LoadSession(bobAddr)

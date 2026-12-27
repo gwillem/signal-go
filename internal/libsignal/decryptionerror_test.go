@@ -21,11 +21,11 @@ func encryptTestMessage(t *testing.T) ([]byte, uint8) {
 	bobBundle := bob.buildPreKeyBundle(t)
 	defer bobBundle.Destroy()
 
-	if err := ProcessPreKeyBundle(bobBundle, bobAddr, alice.sessionStore, alice.identityStore, time.Now()); err != nil {
+	if err := ProcessPreKeyBundle(bobBundle, bobAddr, testLocalAddress(t), alice.sessionStore, alice.identityStore, time.Now()); err != nil {
 		t.Fatalf("ProcessPreKeyBundle: %v", err)
 	}
 
-	ct, err := Encrypt([]byte("hello"), bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	ct, err := Encrypt([]byte("hello"), bobAddr, testLocalAddress(t), alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatalf("Encrypt: %v", err)
 	}

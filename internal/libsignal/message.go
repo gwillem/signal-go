@@ -42,6 +42,7 @@ func (m *CiphertextMessage) Serialize() ([]byte, error) {
 func (m *CiphertextMessage) Destroy() {
 	if m.ptr != nil {
 		C.signal_ciphertext_message_destroy(C.SignalMutPointerCiphertextMessage{raw: m.ptr})
+		releaseOwned(m)
 		m.ptr = nil
 	}
 }
@@ -57,7 +58,7 @@ func DeserializePreKeySignalMessage(data []byte) (*PreKeySignalMessage, error) {
 	if err := wrapError(C.signal_pre_key_signal_message_deserialize(&out, borrowedBuffer(data))); err != nil {
 		return nil, err
 	}
-	return &PreKeySignalMessage{ptr: out.raw}, nil
+	return trackOwned(&PreKeySignalMessage{ptr: out.raw}), nil
 }
 
 // Serialize returns the serialized form.
@@ -74,6 +75,7 @@ func (m *PreKeySignalMessage) Serialize() ([]byte, error) {
 func (m *PreKeySignalMessage) Destroy() {
 	if m.ptr != nil {
 		C.signal_pre_key_signal_message_destroy(C.SignalMutPointerPreKeySignalMessage{raw: m.ptr})
+		releaseOwned(m)
 		m.ptr = nil
 	}
 }
@@ -125,12 +127,12 @@ func (m *PreKeySignalMessage) IdentityKey() (*PublicKey, error) {
 	if err := wrapError(C.signal_pre_key_signal_message_get_identity_key(&out, cPtr)); err != nil {
 		return nil, err
 	}
-	return &PublicKey{ptr: out.raw}, nil
+	return trackOwned(&PublicKey{ptr: out.raw}), nil
 }
 
 // SignalMessage wraps a regular signal message (after session is established).
 type SignalMessage struct {
-	ptr *C.SignalMessage
+	ptr *C.SignalSignalMessage
 }
 
 // DeserializeSignalMessage reconstructs from serialized form.
@@ -139,13 +141,14 @@ func DeserializeSignalMessage(data []byte) (*SignalMessage, error) {
 	if err := wrapError(C.signal_message_deserialize(&out, borrowedBuffer(data))); err != nil {
 		return nil, err
 	}
-	return &SignalMessage{ptr: out.raw}, nil
+	return trackOwned(&SignalMessage{ptr: out.raw}), nil
 }
 
 // Destroy frees the underlying C resource.
 func (m *SignalMessage) Destroy() {
 	if m.ptr != nil {
 		C.signal_message_destroy(C.SignalMutPointerSignalMessage{raw: m.ptr})
+		releaseOwned(m)
 		m.ptr = nil
 	}
 }

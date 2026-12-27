@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -239,5 +240,27 @@ func TestTransportGetJSON(t *testing.T) {
 	}
 	if resp.Devices[0].Name != "Primary" {
 		t.Errorf("device[0].name: got %q", resp.Devices[0].Name)
+	}
+}
+
+func TestServiceResponseErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "12")
+		w.WriteHeader(428)
+		io.WriteString(w, `{"token":"private-token","options":["captcha"]}`)
+	}))
+	defer srv.Close()
+	transport := NewTransport(srv.URL, nil, nil)
+	_, _, err := transport.Put(t.Context(), "/v1/messages/id", nil, nil)
+	limit, ok := err.(*RateLimitError)
+	if !ok || limit.Token != "private-token" || limit.RetryAfterSeconds == nil || *limit.RetryAfterSeconds != 12 || strings.Contains(err.Error(), "private-token") {
+		t.Fatal(err)
+	}
+	_, _, err = transport.Put(t.Context(), "/v1/challenge", nil, nil)
+	if err != ErrCaptchaRejected {
+		t.Fatal(err)
+	}
+	if serviceResponseError("/v1/profile/id", 404, nil, nil) != nil {
+		t.Fatal("unrelated 404 mapped to send failure")
 	}
 }

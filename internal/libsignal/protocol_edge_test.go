@@ -25,12 +25,12 @@ func establishSession(t *testing.T) (alice, bob *party, aliceAddr, bobAddr *Addr
 	bobBundle := bob.buildPreKeyBundle(t)
 	defer bobBundle.Destroy()
 
-	if err := ProcessPreKeyBundle(bobBundle, bobAddr, alice.sessionStore, alice.identityStore, time.Now()); err != nil {
+	if err := ProcessPreKeyBundle(bobBundle, bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
 	// Alice → Bob: PreKey message to establish Bob's session
-	ct, err := Encrypt([]byte("init"), bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	ct, err := Encrypt([]byte("init"), bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func establishSession(t *testing.T) (alice, bob *party, aliceAddr, bobAddr *Addr
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = DecryptPreKeyMessage(preKeyMsg, aliceAddr,
+	_, err = DecryptPreKeyMessage(preKeyMsg, aliceAddr, bobAddr,
 		bob.sessionStore, bob.identityStore,
 		bob.preKeyStore, bob.signedPreKeyStore, bob.kyberPreKeyStore)
 	preKeyMsg.Destroy()
@@ -52,7 +52,7 @@ func establishSession(t *testing.T) (alice, bob *party, aliceAddr, bobAddr *Addr
 	}
 
 	// Bob → Alice: Whisper reply to advance Alice's ratchet
-	ct2, err := Encrypt([]byte("ack"), aliceAddr, bob.sessionStore, bob.identityStore, time.Now())
+	ct2, err := Encrypt([]byte("ack"), aliceAddr, bobAddr, bob.sessionStore, bob.identityStore, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func establishSession(t *testing.T) (alice, bob *party, aliceAddr, bobAddr *Addr
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = DecryptMessage(signalMsg, bobAddr, alice.sessionStore, alice.identityStore)
+	_, err = DecryptMessage(signalMsg, bobAddr, aliceAddr, alice.sessionStore, alice.identityStore)
 	signalMsg.Destroy()
 	if err != nil {
 		t.Fatal(err)
@@ -75,20 +75,16 @@ func establishSession(t *testing.T) (alice, bob *party, aliceAddr, bobAddr *Addr
 }
 
 func TestOutOfOrderDecryption(t *testing.T) {
-	alice, bob, _, bobAddr := establishSession(t)
+	alice, bob, aliceAddr, bobAddr := establishSession(t)
 	defer bobAddr.Destroy()
 
-	aliceAddr, err := NewAddress("+31600000001", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer aliceAddr.Destroy()
 
 	// Alice sends 3 messages (all Whisper now that session is fully established)
 	messages := []string{"msg1", "msg2", "msg3"}
 	var ciphertexts [][]byte
 	for _, msg := range messages {
-		ct, err := Encrypt([]byte(msg), bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+		ct, err := Encrypt([]byte(msg), bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now())
 		if err != nil {
 			t.Fatalf("Encrypt %q: %v", msg, err)
 		}
@@ -106,7 +102,7 @@ func TestOutOfOrderDecryption(t *testing.T) {
 		if err != nil {
 			t.Fatalf("DeserializeSignalMessage[%d]: %v", i, err)
 		}
-		plaintext, err := DecryptMessage(signalMsg, aliceAddr, bob.sessionStore, bob.identityStore)
+		plaintext, err := DecryptMessage(signalMsg, aliceAddr, bobAddr, bob.sessionStore, bob.identityStore)
 		signalMsg.Destroy()
 		if err != nil {
 			t.Fatalf("DecryptMessage[%d]: %v", i, err)
@@ -118,16 +114,12 @@ func TestOutOfOrderDecryption(t *testing.T) {
 }
 
 func TestReplayProtection(t *testing.T) {
-	alice, bob, _, bobAddr := establishSession(t)
+	alice, bob, aliceAddr, bobAddr := establishSession(t)
 	defer bobAddr.Destroy()
 
-	aliceAddr, err := NewAddress("+31600000001", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer aliceAddr.Destroy()
 
-	ct, err := Encrypt([]byte("replay-me"), bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	ct, err := Encrypt([]byte("replay-me"), bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +134,7 @@ func TestReplayProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = DecryptMessage(msg1, aliceAddr, bob.sessionStore, bob.identityStore)
+	_, err = DecryptMessage(msg1, aliceAddr, bobAddr, bob.sessionStore, bob.identityStore)
 	msg1.Destroy()
 	if err != nil {
 		t.Fatalf("first decrypt should succeed: %v", err)
@@ -153,7 +145,7 @@ func TestReplayProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = DecryptMessage(msg2, aliceAddr, bob.sessionStore, bob.identityStore)
+	_, err = DecryptMessage(msg2, aliceAddr, bobAddr, bob.sessionStore, bob.identityStore)
 	msg2.Destroy()
 	if err == nil {
 		t.Fatal("expected error on replay, got nil")
@@ -161,18 +153,14 @@ func TestReplayProtection(t *testing.T) {
 }
 
 func TestWrongKeyDecryption(t *testing.T) {
-	alice, _, _, bobAddr := establishSession(t)
+	alice, _, aliceAddr, bobAddr := establishSession(t)
 	defer bobAddr.Destroy()
 
 	// Create an unrelated party (Charlie) with no session to Alice
 	charlie := newParty(t, 3)
-	aliceAddr, err := NewAddress("+31600000001", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer aliceAddr.Destroy()
 
-	ct, err := Encrypt([]byte("secret"), bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	ct, err := Encrypt([]byte("secret"), bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +175,7 @@ func TestWrongKeyDecryption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = DecryptMessage(signalMsg, aliceAddr, charlie.sessionStore, charlie.identityStore)
+	_, err = DecryptMessage(signalMsg, aliceAddr, bobAddr, charlie.sessionStore, charlie.identityStore)
 	signalMsg.Destroy()
 	if err == nil {
 		t.Fatal("expected error decrypting with wrong key, got nil")
@@ -195,16 +183,12 @@ func TestWrongKeyDecryption(t *testing.T) {
 }
 
 func TestCorruptedCiphertext(t *testing.T) {
-	alice, bob, _, bobAddr := establishSession(t)
+	alice, bob, aliceAddr, bobAddr := establishSession(t)
 	defer bobAddr.Destroy()
 
-	aliceAddr, err := NewAddress("+31600000001", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer aliceAddr.Destroy()
 
-	ct, err := Encrypt([]byte("corrupt-me"), bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	ct, err := Encrypt([]byte("corrupt-me"), bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +208,7 @@ func TestCorruptedCiphertext(t *testing.T) {
 		// Deserialization itself may fail — that's fine
 		return
 	}
-	_, err = DecryptMessage(signalMsg, aliceAddr, bob.sessionStore, bob.identityStore)
+	_, err = DecryptMessage(signalMsg, aliceAddr, bobAddr, bob.sessionStore, bob.identityStore)
 	signalMsg.Destroy()
 	if err == nil {
 		t.Fatal("expected error decrypting corrupted ciphertext, got nil")
@@ -232,17 +216,13 @@ func TestCorruptedCiphertext(t *testing.T) {
 }
 
 func TestEmptyPlaintext(t *testing.T) {
-	alice, bob, _, bobAddr := establishSession(t)
+	alice, bob, aliceAddr, bobAddr := establishSession(t)
 	defer bobAddr.Destroy()
 
-	aliceAddr, err := NewAddress("+31600000001", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer aliceAddr.Destroy()
 
 	for _, plaintext := range [][]byte{nil, {}} {
-		ct, err := Encrypt(plaintext, bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+		ct, err := Encrypt(plaintext, bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now())
 		if err != nil {
 			t.Fatalf("Encrypt(%v): %v", plaintext, err)
 		}
@@ -256,7 +236,7 @@ func TestEmptyPlaintext(t *testing.T) {
 		if err != nil {
 			t.Fatalf("DeserializeSignalMessage: %v", err)
 		}
-		decrypted, err := DecryptMessage(signalMsg, aliceAddr, bob.sessionStore, bob.identityStore)
+		decrypted, err := DecryptMessage(signalMsg, aliceAddr, bobAddr, bob.sessionStore, bob.identityStore)
 		signalMsg.Destroy()
 		if err != nil {
 			t.Fatalf("DecryptMessage(%v): %v", plaintext, err)
@@ -268,13 +248,9 @@ func TestEmptyPlaintext(t *testing.T) {
 }
 
 func TestLargePlaintext(t *testing.T) {
-	alice, bob, _, bobAddr := establishSession(t)
+	alice, bob, aliceAddr, bobAddr := establishSession(t)
 	defer bobAddr.Destroy()
 
-	aliceAddr, err := NewAddress("+31600000001", 1)
-	if err != nil {
-		t.Fatal(err)
-	}
 	defer aliceAddr.Destroy()
 
 	// 10KB message
@@ -283,7 +259,7 @@ func TestLargePlaintext(t *testing.T) {
 		large[i] = byte(i % 256)
 	}
 
-	ct, err := Encrypt(large, bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	ct, err := Encrypt(large, bobAddr, aliceAddr, alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatalf("Encrypt large: %v", err)
 	}
@@ -297,7 +273,7 @@ func TestLargePlaintext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DeserializeSignalMessage: %v", err)
 	}
-	decrypted, err := DecryptMessage(signalMsg, aliceAddr, bob.sessionStore, bob.identityStore)
+	decrypted, err := DecryptMessage(signalMsg, aliceAddr, bobAddr, bob.sessionStore, bob.identityStore)
 	signalMsg.Destroy()
 	if err != nil {
 		t.Fatalf("DecryptMessage large: %v", err)

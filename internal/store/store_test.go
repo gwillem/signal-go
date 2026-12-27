@@ -218,7 +218,7 @@ func TestSessionStore(t *testing.T) {
 	defer bundle.Destroy()
 
 	now := time.Now()
-	if err := libsignal.ProcessPreKeyBundle(bundle, addr, memSession, memIdentity, now); err != nil {
+	if err := libsignal.ProcessPreKeyBundle(bundle, addr, testLocalAddress(t), memSession, memIdentity, now); err != nil {
 		t.Fatal(err)
 	}
 
@@ -606,7 +606,7 @@ func TestArchiveSession(t *testing.T) {
 	}
 	defer bundle.Destroy()
 
-	if err := libsignal.ProcessPreKeyBundle(bundle, addr, memSession, memIdentity, time.Now()); err != nil {
+	if err := libsignal.ProcessPreKeyBundle(bundle, addr, testLocalAddress(t), memSession, memIdentity, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -721,5 +721,51 @@ func TestKyberPreKeyStore(t *testing.T) {
 	// Mark used.
 	if err := s.MarkKyberPreKeyUsed(1, 0, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func testLocalAddress(t *testing.T) *libsignal.Address {
+	t.Helper()
+	addr, err := libsignal.NewAddress("+31600000001", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(addr.Destroy)
+	return addr
+}
+
+func TestLinkedMasterKeySync(t *testing.T) {
+	st := tempStore(t)
+	if err := st.SaveAccount(&Account{ACI: "example", Password: "retained"}); err != nil {
+		t.Fatal(err)
+	}
+	key, err := libsignal.StorageMasterKey("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = st.SetSyncKeys(key, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", key); err != nil {
+		t.Fatal(err)
+	}
+	acct, err := st.LoadAccount()
+	if err != nil || acct.Password != "retained" || len(acct.AccountEntropyPool) != 64 || len(acct.MediaRootBackupKey) != 32 || len(acct.MasterKey) != 32 || string(acct.MasterKey) != string(key) {
+		t.Fatal("storage key update failed")
+	}
+	if _, err := libsignal.StorageMasterKey("invalid"); err == nil {
+		t.Fatal("invalid entropy accepted")
+	}
+}
+
+func TestPartialConfiguration(t *testing.T) {
+	st := tempStore(t)
+	yes, no := true, false
+	if err := st.UpdateConfiguration(Configuration{ReadReceipts: &yes, TypingIndicators: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateConfiguration(Configuration{TypingIndicators: &no}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := st.Configuration()
+	if err != nil || c.ReadReceipts == nil || !*c.ReadReceipts || c.TypingIndicators == nil || *c.TypingIndicators || c.LinkPreviews != nil {
+		t.Fatal(c, err)
 	}
 }

@@ -17,7 +17,7 @@ func GeneratePrivateKey() (*PrivateKey, error) {
 	if err := wrapError(C.signal_privatekey_generate(&out)); err != nil {
 		return nil, err
 	}
-	return &PrivateKey{ptr: out.raw}, nil
+	return trackOwned(&PrivateKey{ptr: out.raw}), nil
 }
 
 // DeserializePrivateKey reconstructs a private key from its serialized form.
@@ -27,7 +27,7 @@ func DeserializePrivateKey(data []byte) (*PrivateKey, error) {
 	if err := wrapError(C.signal_privatekey_deserialize(&out, borrowed)); err != nil {
 		return nil, err
 	}
-	return &PrivateKey{ptr: out.raw}, nil
+	return trackOwned(&PrivateKey{ptr: out.raw}), nil
 }
 
 // Serialize returns the 32-byte serialized form of the private key.
@@ -65,6 +65,7 @@ func (k *PrivateKey) Agree(pub *PublicKey) ([]byte, error) {
 func (k *PrivateKey) Destroy() {
 	if k.ptr != nil {
 		C.signal_privatekey_destroy(C.SignalMutPointerPrivateKey{raw: k.ptr})
+		releaseOwned(k)
 		k.ptr = nil
 	}
 }

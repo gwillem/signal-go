@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/google/uuid"
 	"github.com/gwillem/signal-go/internal/libsignal"
 	"github.com/gwillem/signal-go/internal/proto"
 	"github.com/gwillem/signal-go/internal/signalcrypto"
@@ -21,6 +22,7 @@ import (
 
 // mockDataStore is an in-memory implementation of receiverDataStore for testing.
 type mockDataStore struct {
+	blocked  store.BlockList
 	contacts map[string]*store.Contact
 	groups   map[string]*store.Group
 	account  *store.Account
@@ -77,6 +79,7 @@ func setupAliceAndBob(t *testing.T) (bobStore *store.Store, senderACI string, en
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(aliceIdentityPriv.Destroy)
 
 	// Bob (receiver) — set up with SQLite store.
 	dbPath := filepath.Join(t.TempDir(), "bob.db")
@@ -217,11 +220,11 @@ func setupAliceAndBob(t *testing.T) (bobStore *store.Store, senderACI string, en
 	}
 	defer bundle.Destroy()
 
-	if err := libsignal.ProcessPreKeyBundle(bundle, bobAddr, aliceSessionStore, aliceIdentityStore, time.Now()); err != nil {
+	if err := libsignal.ProcessPreKeyBundle(bundle, bobAddr, testAddress(t, "18a41709-53f9-4cca-bbde-401db21d2f19", 1), aliceSessionStore, aliceIdentityStore, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 
-	senderACI = "alice-aci"
+	senderACI = "18a41709-53f9-4cca-bbde-401db21d2f19"
 
 	encryptAsAlice = func(text string) ([]byte, uint8) {
 		t.Helper()
@@ -243,7 +246,7 @@ func setupAliceAndBob(t *testing.T) (bobStore *store.Store, senderACI string, en
 		}
 		defer addr.Destroy()
 
-		ciphertext, err := libsignal.Encrypt(contentBytes, addr, aliceSessionStore, aliceIdentityStore, time.Now())
+		ciphertext, err := libsignal.Encrypt(contentBytes, addr, testAddress(t, "18a41709-53f9-4cca-bbde-401db21d2f19", 1), aliceSessionStore, aliceIdentityStore, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -346,10 +349,12 @@ func newTestReceiver(t *testing.T, data receiverDataStore, crypto cryptoStore, d
 		dataStore:   data,
 		cryptoStore: crypto,
 		debugDir:    debugDir,
-		localACI:    "bob-aci",
+		localACI:    "bob-aci", localDeviceID: 2,
 		// No-op callbacks for tests that don't exercise retry receipts.
-		sendRetryReceipt:   func(ctx context.Context, senderACI string, senderDevice uint32, content []byte, msgType uint8, timestamp uint64) error { return nil },
-		handleRetryReceipt: func(ctx context.Context, requesterACI string, requesterDevice uint32) error { return nil },
+		sendRetryReceipt: func(ctx context.Context, senderACI string, senderDevice uint32, content []byte, msgType uint8, timestamp uint64) error {
+			return nil
+		},
+		handleRetryReceipt: func(context.Context, string, uint32, uint64, *libsignal.PublicKey) error { return nil },
 		getProfile:         func(ctx context.Context, aci string, profileKey []byte) (*profileResponse, error) { return nil, nil },
 		fetchGroupDetails:  func(ctx context.Context, group *store.Group) error { return nil },
 	}
@@ -358,15 +363,16 @@ func newTestReceiver(t *testing.T, data receiverDataStore, crypto cryptoStore, d
 func TestHandleEnvelopeDirect(t *testing.T) {
 	bobStore, senderACI, encryptAsAlice := setupAliceAndBob(t)
 	ct, _ := encryptAsAlice("direct test")
+	binarySender := uuid.MustParse(senderACI)
 
 	timestamp := uint64(time.Now().UnixMilli())
 	senderDevice := uint32(1)
 	env := &proto.Envelope{
-		Type:            proto.Envelope_PREKEY_BUNDLE.Enum(),
-		SourceServiceId: &senderACI,
-		SourceDevice:    &senderDevice,
-		Timestamp:       &timestamp,
-		Content:         ct,
+		Type:                  proto.Envelope_PREKEY_BUNDLE.Enum(),
+		SourceServiceIdBinary: binarySender[:],
+		SourceDevice:          &senderDevice,
+		Timestamp:             &timestamp,
+		Content:               ct,
 	}
 	envBytes, err := pb.Marshal(env)
 	if err != nil {
@@ -389,7 +395,7 @@ func TestHandleEnvelopeDirect(t *testing.T) {
 	}
 }
 
-func TestHandleEnvelopeSkipsDeliveryReceipt(t *testing.T) {
+func TestHandleEnvelopeDeliveryReceipt(t *testing.T) {
 	bobStore, senderACI, _ := setupAliceAndBob(t)
 
 	senderDevice := uint32(1)
@@ -410,8 +416,8 @@ func TestHandleEnvelopeSkipsDeliveryReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if msg != nil {
-		t.Errorf("expected nil for delivery receipt, got %+v", msg)
+	if msg == nil || msg.Receipt == nil || len(msg.Receipt.Timestamp) != 1 || msg.Receipt.Timestamp[0] != timestamp {
+		t.Error("missing delivery receipt")
 	}
 }
 
@@ -591,7 +597,7 @@ func TestReceiveCiphertextMessage(t *testing.T) {
 	}
 	defer preKeyMsg.Destroy()
 
-	_, err = libsignal.DecryptPreKeyMessage(preKeyMsg, aliceAddr, bobStore, bobStore, bobStore, bobStore, bobStore)
+	_, err = libsignal.DecryptPreKeyMessage(preKeyMsg, aliceAddr, testAddress(t, "bob-aci", 2), bobStore, bobStore, bobStore, bobStore, bobStore)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -640,11 +646,11 @@ func TestReceiveCiphertextMessage(t *testing.T) {
 func TestReceiveMultipleMessages(t *testing.T) {
 	bobStore, senderACI, encryptAsAlice := setupAliceAndBob(t)
 
-	// Send delivery receipt (skipped) then a real text message.
+	// Send delivery receipt then a real text message.
 	ct, _ := encryptAsAlice("actual text")
 
 	srv, _ := wsServer(t, func(ws *websocket.Conn, ctx context.Context) {
-		// Delivery receipt — skipped.
+		// Delivery receipt.
 		data := buildEnvelopeWSMessage(t, 1, senderACI, 1, proto.Envelope_SERVER_DELIVERY_RECEIPT, nil)
 		if err := ws.Write(ctx, websocket.MessageBinary, data); err != nil {
 			return
@@ -675,14 +681,16 @@ func TestReceiveMultipleMessages(t *testing.T) {
 			continue
 		}
 		received = append(received, msg)
-		cancel()
+		if len(received) == 2 {
+			cancel()
+		}
 	}
 
-	if len(received) != 1 {
-		t.Fatalf("expected 1 message, got %d", len(received))
+	if len(received) != 2 || received[0].Receipt == nil {
+		t.Fatalf("expected receipt and message, got %d", len(received))
 	}
-	if received[0].Body != "actual text" {
-		t.Errorf("body: got %q, want %q", received[0].Body, "actual text")
+	if received[1].Body != "actual text" {
+		t.Errorf("body: got %q, want %q", received[1].Body, "actual text")
 	}
 }
 
@@ -869,3 +877,27 @@ func TestPopulateContactInfoNoProfileKeyNoFetch(t *testing.T) {
 		t.Errorf("SenderName: got %q, want empty", msg.SenderName)
 	}
 }
+
+func TestServiceID(t *testing.T) {
+	id := uuid.New()
+	if serviceID(id[:], "") != id.String() || serviceID(append([]byte{1}, id[:]...), "") != "PNI:"+id.String() || serviceID([]byte{1, 2}, "legacy") != "" || serviceID(nil, "legacy") != "legacy" {
+		t.Fatal("incorrect service address")
+	}
+}
+
+func (m *mockDataStore) SetSyncKeys(key []byte, pool string, media []byte) error {
+	m.account.MasterKey = key
+	m.account.AccountEntropyPool = pool
+	m.account.MediaRootBackupKey = media
+	return nil
+}
+
+func (m *mockDataStore) BlockList() (store.BlockList, error)           { return m.blocked, nil }
+func (m *mockDataStore) SaveBlockList(list store.BlockList) error      { m.blocked = list; return nil }
+func (m *mockDataStore) UpdateConfiguration(store.Configuration) error { return nil }
+
+func (m *mockDataStore) SaveStickerPack(store.StickerPack) error { return nil }
+
+func (m *mockDataStore) SaveContactTimer(string, uint32, uint32) error { return nil }
+
+func (m *mockDataStore) ApplyIdentityTrust(string, []byte, int) error { return nil }

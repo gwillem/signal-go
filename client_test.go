@@ -501,51 +501,6 @@ func TestClientSend(t *testing.T) {
 
 	bobACI := "550e8400-e29b-41d4-a716-446655440000"
 
-	var messageSent bool
-
-	// Mock server.
-	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/v2/keys/"+bobACI+"/1":
-			json.NewEncoder(w).Encode(signalservice.PreKeyResponse{
-				IdentityKey: enc(bobPubBytes),
-				Devices: []signalservice.PreKeyDeviceInfo{
-					{
-						DeviceID:       1,
-						RegistrationID: 42,
-						SignedPreKey: &signalservice.SignedPreKeyEntity{
-							KeyID:     1,
-							PublicKey: enc(bobSPKPubBytes),
-							Signature: enc(bobSPKSig),
-						},
-						PreKey: &signalservice.PreKeyEntity{
-							KeyID:     100,
-							PublicKey: enc(bobPreKeyPubBytes),
-						},
-						PqPreKey: &signalservice.KyberPreKeyEntity{
-							KeyID:     200,
-							PublicKey: enc(bobKyberPubBytes),
-							Signature: enc(bobKyberSig),
-						},
-					},
-				},
-			})
-
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/certificate/delivery":
-			// Sender certificate unavailable — sealed sender will fall back to unsealed.
-			w.WriteHeader(http.StatusUnauthorized)
-
-		case r.Method == http.MethodPut && r.URL.Path == "/v1/messages/"+bobACI:
-			messageSent = true
-			w.WriteHeader(http.StatusOK)
-
-		default:
-			t.Errorf("unexpected: %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(404)
-		}
-	}))
-	defer apiSrv.Close()
-
 	// Set up client with identity key.
 	alicePriv, err := libsignal.GeneratePrivateKey()
 	if err != nil {
@@ -563,8 +518,73 @@ func TestClientSend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	aliceSPSig, err := alicePriv.Sign(bobSPKPubBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alicePQSig, err := alicePriv.Sign(bobKyberPubBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
 	alicePriv.Destroy()
 	alicePub.Destroy()
+
+	type delivery struct {
+		Timestamp uint64
+		Urgent    bool
+	}
+	delivered := make(chan delivery, 2)
+
+	// Mock server.
+	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && (r.URL.Path == "/v2/keys/"+bobACI+"/1" || r.URL.Path == "/v2/keys/alice-aci/1"):
+			identity, spSig, pqSig := bobPubBytes, bobSPKSig, bobKyberSig
+			if r.URL.Path == "/v2/keys/alice-aci/1" {
+				identity, spSig, pqSig = pubBytes, aliceSPSig, alicePQSig
+			}
+			json.NewEncoder(w).Encode(signalservice.PreKeyResponse{
+				IdentityKey: enc(identity),
+				Devices: []signalservice.PreKeyDeviceInfo{
+					{
+						DeviceID:       1,
+						RegistrationID: 42,
+						SignedPreKey: &signalservice.SignedPreKeyEntity{
+							KeyID:     1,
+							PublicKey: enc(bobSPKPubBytes),
+							Signature: enc(spSig),
+						},
+						PreKey: &signalservice.PreKeyEntity{
+							KeyID:     100,
+							PublicKey: enc(bobPreKeyPubBytes),
+						},
+						PqPreKey: &signalservice.KyberPreKeyEntity{
+							KeyID:     200,
+							PublicKey: enc(bobKyberPubBytes),
+							Signature: enc(pqSig),
+						},
+					},
+				},
+			})
+
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/certificate/delivery":
+			// Sender certificate unavailable — sealed sender will fall back to unsealed.
+			w.WriteHeader(http.StatusUnauthorized)
+
+		case r.Method == http.MethodPut && (r.URL.Path == "/v1/messages/"+bobACI || r.URL.Path == "/v1/messages/alice-aci"):
+			var msg delivery
+			if err := json.NewDecoder(r.Body).Decode(&msg); err != nil {
+				t.Error(err)
+			}
+			delivered <- msg
+			w.WriteHeader(http.StatusOK)
+
+		default:
+			t.Errorf("unexpected: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(404)
+		}
+	}))
+	defer apiSrv.Close()
 
 	// Write account to DB.
 	s, err := store.Open(dbPath)
@@ -598,8 +618,12 @@ func TestClientSend(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !messageSent {
-		t.Fatal("expected message to be sent")
+	if len(delivered) != 2 {
+		t.Fatal("expected direct delivery and linked transcript")
+	}
+	direct, sync := <-delivered, <-delivered
+	if direct.Timestamp == 0 || direct.Timestamp != sync.Timestamp || !direct.Urgent || sync.Urgent {
+		t.Fatal(direct, sync)
 	}
 }
 

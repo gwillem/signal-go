@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/gwillem/signal-go/internal/proto"
+	"github.com/gwillem/signal-go/internal/store"
 	pb "google.golang.org/protobuf/proto"
 )
 
@@ -103,5 +104,63 @@ func TestParseContactStream_WithAvatar(t *testing.T) {
 	}
 	if contacts[0].GetNumber() != num {
 		t.Errorf("number = %q, want %q", contacts[0].GetNumber(), num)
+	}
+}
+
+func TestContactLengthOverflow(t *testing.T) {
+	if _, err := parseContactStream(binary.AppendUvarint(nil, ^uint64(0))); err == nil {
+		t.Fatal("accepted oversized record")
+	}
+}
+
+func TestContactStreamRoundtrip(t *testing.T) {
+	const id = "00000000-0000-4000-8000-000000000001"
+	data, err := contactStream([]store.Contact{{ACI: id, Number: "+12025550123", Name: "Test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	contacts, err := parseContactStream(data)
+	if err != nil || len(contacts) != 1 {
+		t.Fatal(err)
+	}
+	cd := contacts[0]
+	if serviceID(cd.AciBinary, "") != id || cd.GetName() != "Test" || cd.GetNumber() != "+12025550123" {
+		t.Fatal("incorrect contact")
+	}
+}
+
+func TestPrimarySyncReplies(t *testing.T) {
+	st, err := store.Open(t.TempDir() + "/account.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	s := Service{store: st, localDeviceID: 1, localACI: "self"}
+	if err := st.UpdateConfiguration(store.Configuration{ReadReceipts: pb.Bool(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveStickerPack(store.StickerPack{ID: make([]byte, 16), Key: make([]byte, 32), Installed: true}); err != nil {
+		t.Fatal(err)
+	}
+	replies, err := s.syncReplies(proto.SyncMessage_Request_CONFIGURATION)
+	if err != nil || len(replies) != 2 || !replies[0].Configuration.GetReadReceipts() || len(replies[1].StickerPackOperation) != 1 {
+		t.Fatal("configuration reply", err)
+	}
+	if err := st.SaveAccount(&store.Account{ACI: "self", DeviceID: 1, MasterKey: make([]byte, 32), AccountEntropyPool: "pool", MediaRootBackupKey: make([]byte, 32)}); err != nil {
+		t.Fatal(err)
+	}
+	replies, err = s.syncReplies(proto.SyncMessage_Request_KEYS)
+	if err != nil || len(replies) != 1 || replies[0].Keys.GetAccountEntropyPool() != "pool" || replies[0].Keys.Master != nil || len(replies[0].Keys.MediaRootBackupKey) != 32 {
+		t.Fatal("keys reply", err)
+	}
+	for _, test := range []struct {
+		local  int
+		sender string
+		device uint32
+	}{{1, "peer", 2}, {1, "self", 1}, {1, "self", 0}, {2, "self", 3}} {
+		s.localDeviceID = test.local
+		if err := s.replyToSync(t.Context(), test.sender, test.device, proto.SyncMessage_Request_KEYS); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

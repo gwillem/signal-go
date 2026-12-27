@@ -2,15 +2,17 @@ package signalservice
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/gwillem/signal-go/internal/libsignal"
+	"github.com/gwillem/signal-go/internal/proto"
 	"github.com/gwillem/signal-go/internal/signalcrypto"
 	"github.com/gwillem/signal-go/internal/store"
 )
@@ -18,43 +20,53 @@ import (
 // Service provides high-level access to the Signal API.
 // It owns the transport, store, and authentication credentials.
 type Service struct {
-	transport     *Transport
-	store         *store.Store
-	sender        *Sender
-	groupSender   *GroupSender
-	auth          BasicAuth
-	localACI      string
-	localDeviceID int
-	wsURL         string
-	tlsConfig     *tls.Config
-	logger        *log.Logger
-	debugDir      string
-	receiving     atomic.Bool // guards against concurrent receiveMessages calls
+	sendLog        bool
+	numberChanged  func(string)
+	ignoreAvatars  bool
+	receiveStories bool
+	transport      *Transport
+	store          *store.Store
+	sender         *Sender
+	groupSender    *GroupSender
+	auth           BasicAuth
+	localACI       string
+	localDeviceID  int
+	wsURL          string
+	httpTransport  http.RoundTripper
+	logger         *log.Logger
+	debugDir       string
+	receiving      atomic.Bool // guards against concurrent receiveMessages calls
 }
 
 // ServiceConfig holds configuration for creating a Service.
 type ServiceConfig struct {
-	APIURL        string
-	WSURL         string
-	TLSConfig     *tls.Config
-	Store         *store.Store
-	Auth          BasicAuth
-	LocalACI      string
-	LocalDeviceID int
-	Logger        *log.Logger
-	DebugDir      string
+	SendLog        bool
+	NumberChanged  func(string)
+	ReceiveStories bool
+	IgnoreAvatars  bool
+	APIURL         string
+	WSURL          string
+	HTTPTransport  http.RoundTripper
+	Store          *store.Store
+	Auth           BasicAuth
+	LocalACI       string
+	LocalDeviceID  int
+	Logger         *log.Logger
+	DebugDir       string
 }
 
 // NewService creates a new Signal API service.
 func NewService(cfg ServiceConfig) *Service {
-	s := &Service{
-		transport:     NewTransport(cfg.APIURL, cfg.TLSConfig, cfg.Logger),
+	s := &Service{sendLog: cfg.SendLog,
+		numberChanged:  cfg.NumberChanged,
+		receiveStories: cfg.ReceiveStories, ignoreAvatars: cfg.IgnoreAvatars,
+		transport:     NewTransport(cfg.APIURL, cfg.HTTPTransport, cfg.Logger),
 		store:         cfg.Store,
 		auth:          cfg.Auth,
 		localACI:      cfg.LocalACI,
 		localDeviceID: cfg.LocalDeviceID,
 		wsURL:         cfg.WSURL,
-		tlsConfig:     cfg.TLSConfig,
+		httpTransport: cfg.HTTPTransport,
 		logger:        cfg.Logger,
 		debugDir:      cfg.DebugDir,
 	}
@@ -73,6 +85,7 @@ func NewService(cfg ServiceConfig) *Service {
 	s.sender.getSenderCertificate = s.GetSenderCertificate
 
 	s.groupSender = &GroupSender{
+		staging:       s.staging(),
 		dataStore:     cfg.Store,
 		cryptoStore:   cfg.Store,
 		logger:        cfg.Logger,
@@ -80,6 +93,9 @@ func NewService(cfg ServiceConfig) *Service {
 		localDeviceID: cfg.LocalDeviceID,
 	}
 	// Wire GroupSender callbacks.
+	if s.sendLog {
+		s.groupSender.remember = s.store.RememberGroupSent
+	}
 	s.groupSender.getPreKeys = s.GetPreKeys
 	s.groupSender.getSenderCertificate = s.GetSenderCertificate
 	s.groupSender.sendSealedHTTPMsg = s.SendSealedMessage
@@ -93,7 +109,6 @@ func NewService(cfg ServiceConfig) *Service {
 
 	return s
 }
-
 
 // --- Keys API ---
 
@@ -118,11 +133,19 @@ func (s *Service) GetPreKeys(ctx context.Context, destination string, deviceID i
 // RefreshPreKeys loads stored pre-keys and re-uploads them to the server.
 func (s *Service) RefreshPreKeys(ctx context.Context) error {
 	// Upload ACI pre-keys (ID 1).
-	if err := s.uploadStoredPreKeys(ctx, "aci", 1); err != nil {
+	if err := s.uploadStoredPreKeys(ctx, "aci", 1, 1); err != nil {
 		return fmt.Errorf("refresh ACI pre-keys: %w", err)
 	}
-	// Upload PNI pre-keys (ID 0x01000001).
-	if err := s.uploadStoredPreKeys(ctx, "pni", 0x01000001); err != nil {
+	// Number changes replace the initial PNI pre-key pair.
+	acct, err := s.store.LoadAccount()
+	if err != nil {
+		return err
+	}
+	signed, kyber := uint32(0x01000001), uint32(0x01000001)
+	if acct != nil && acct.PNISignedPreKeyID != 0 && acct.PNIKyberPreKeyID != 0 {
+		signed, kyber = acct.PNISignedPreKeyID, acct.PNIKyberPreKeyID
+	}
+	if err := s.uploadStoredPreKeys(ctx, "pni", signed, kyber); err != nil {
 		return fmt.Errorf("refresh PNI pre-keys: %w", err)
 	}
 	return nil
@@ -130,7 +153,7 @@ func (s *Service) RefreshPreKeys(ctx context.Context) error {
 
 // uploadStoredPreKeys loads a signed pre-key and Kyber pre-key from the store,
 // converts them to upload entities, and uploads them to the server.
-func (s *Service) uploadStoredPreKeys(ctx context.Context, identity string, keyID uint32) error {
+func (s *Service) uploadStoredPreKeys(ctx context.Context, identity string, keyID, kyberID uint32) error {
 	spk, err := s.store.LoadSignedPreKey(keyID)
 	if err != nil {
 		return fmt.Errorf("load signed pre-key %d: %w", keyID, err)
@@ -140,12 +163,12 @@ func (s *Service) uploadStoredPreKeys(ctx context.Context, identity string, keyI
 	}
 	defer spk.Destroy()
 
-	kpk, err := s.store.LoadKyberPreKey(keyID)
+	kpk, err := s.store.LoadKyberPreKey(kyberID)
 	if err != nil {
-		return fmt.Errorf("load Kyber pre-key %d: %w", keyID, err)
+		return fmt.Errorf("load Kyber pre-key %d: %w", kyberID, err)
 	}
 	if kpk == nil {
-		return fmt.Errorf("Kyber pre-key %d not found", keyID)
+		return fmt.Errorf("Kyber pre-key %d not found", kyberID)
 	}
 	defer kpk.Destroy()
 
@@ -191,8 +214,6 @@ func (s *Service) SendMessage(ctx context.Context, destination string, msg *outg
 		return fmt.Errorf("marshal message: %w", err)
 	}
 
-	logf(s.logger, "http PUT /v1/messages/%s body=%s", destination, string(body))
-
 	respBody, status, err := s.transport.Put(ctx, "/v1/messages/"+destination, body, &s.auth)
 	if err != nil {
 		return fmt.Errorf("send message: %w", err)
@@ -200,6 +221,7 @@ func (s *Service) SendMessage(ctx context.Context, destination string, msg *outg
 
 	switch status {
 	case http.StatusOK, http.StatusCreated:
+		msg.readSyncFlag(respBody)
 		return nil
 	case http.StatusGone: // 410
 		var parsed struct {
@@ -228,13 +250,20 @@ func (s *Service) SendSealedMessage(ctx context.Context, destination string, msg
 	}
 
 	accessKeyB64 := base64.StdEncoding.EncodeToString(accessKey)
-	respBody, status, err := s.transport.PutWithHeader(ctx, "/v1/messages/"+destination, body, "Unidentified-Access-Key", accessKeyB64)
+	var respBody []byte
+	var status int
+	if msg.story {
+		respBody, status, err = s.transport.Put(ctx, "/v1/messages/"+destination+"?story=true", body, nil)
+	} else {
+		respBody, status, err = s.transport.PutWithHeader(ctx, "/v1/messages/"+destination, body, "Unidentified-Access-Key", accessKeyB64)
+	}
 	if err != nil {
 		return fmt.Errorf("send sealed message: %w", err)
 	}
 
 	switch status {
 	case http.StatusOK, http.StatusCreated, http.StatusAccepted, http.StatusNoContent:
+		msg.readSyncFlag(respBody)
 		return nil
 	case http.StatusConflict: // 409
 		var mismatch mismatchedDevicesError
@@ -258,12 +287,14 @@ func (s *Service) SendSealedMessage(ctx context.Context, destination string, msg
 // SendMultiRecipientMessage sends a multi-recipient sealed sender message (SSv2).
 // body is the MRM binary blob from SealedSenderMultiRecipientEncrypt.
 // groupSendToken is the full token for the Group-Send-Token header.
-func (s *Service) SendMultiRecipientMessage(ctx context.Context, body []byte, groupSendToken []byte, timestamp uint64) error {
-	path := fmt.Sprintf("/v1/messages/multi_recipient?ts=%d&online=false&urgent=true&story=false", timestamp)
+func (s *Service) SendMultiRecipientMessage(ctx context.Context, body []byte, groupSendToken []byte, timestamp uint64, story, nonUrgent bool) error {
+	path := fmt.Sprintf("/v1/messages/multi_recipient?ts=%d&online=false&urgent=%t&story=%t", timestamp, !story && !nonUrgent, story)
 
 	headers := map[string]string{
-		"Content-Type":     "application/vnd.signal-messenger.mrm",
-		"Group-Send-Token": base64.StdEncoding.EncodeToString(groupSendToken),
+		"Content-Type": "application/vnd.signal-messenger.mrm",
+	}
+	if !story {
+		headers["Group-Send-Token"] = base64.StdEncoding.EncodeToString(groupSendToken)
 	}
 
 	respBody, status, err := s.transport.PutBinary(ctx, path, body, headers)
@@ -371,6 +402,10 @@ func decodeBase64(s string) ([]byte, error) {
 
 // ProfileOptions configures which profile fields to update.
 type ProfileOptions struct {
+	MobileCoinAddress  []byte
+	About, AboutEmoji  *string
+	Avatar             []byte
+	RemoveAvatar       bool
 	Name               *string // nil = don't change, non-nil = set to this value
 	PhoneNumberSharing *bool   // nil = don't change, non-nil = set to this value
 }
@@ -417,34 +452,56 @@ func (s *Service) SetProfile(ctx context.Context, aci string, profileKey []byte,
 		return fmt.Errorf("create profile cipher: %w", err)
 	}
 
-	name := ""
-	if opts != nil && opts.Name != nil {
-		name = *opts.Name
+	if opts == nil {
+		opts = &ProfileOptions{}
 	}
-	encryptedName, err := cipher.EncryptString(name, signalcrypto.GetTargetNameLength(name))
+	if opts.Avatar != nil && (opts.RemoveAvatar || len(opts.Avatar) == 0 || len(opts.Avatar) > maxAvatar || !strings.HasPrefix(http.DetectContentType(opts.Avatar), "image/")) {
+		return fmt.Errorf("invalid profile avatar")
+	}
+	// The profile endpoint replaces the whole record. Reuse encrypted fields
+	// for omitted options rather than clearing names, privacy choices or badges.
+	current, err := s.GetProfile(ctx, aci, profileKey)
 	if err != nil {
-		return fmt.Errorf("encrypt name: %w", err)
+		return fmt.Errorf("load current profile: %w", err)
 	}
-
-	encryptedAbout, err := cipher.EncryptString("", signalcrypto.GetTargetAboutLength(""))
+	decode := func(v string) ([]byte, error) { return base64.RawStdEncoding.DecodeString(strings.TrimRight(v, "=")) }
+	field := func(value *string, existing string, length func(string) int) ([]byte, error) {
+		if value == nil && existing != "" {
+			return decode(existing)
+		}
+		var text string
+		if value != nil {
+			text = *value
+		}
+		return cipher.EncryptString(text, length(text))
+	}
+	encryptedName, err := field(opts.Name, current.Name, signalcrypto.GetTargetNameLength)
 	if err != nil {
-		return fmt.Errorf("encrypt about: %w", err)
+		return err
 	}
-
-	encryptedEmoji, err := cipher.EncryptString("", 32)
+	encryptedAbout, err := field(opts.About, current.About, signalcrypto.GetTargetAboutLength)
 	if err != nil {
-		return fmt.Errorf("encrypt emoji: %w", err)
+		return err
 	}
-
-	phoneSharing := false
-	if opts != nil && opts.PhoneNumberSharing != nil {
-		phoneSharing = *opts.PhoneNumberSharing
-	}
-	encryptedPhoneSharing, err := cipher.EncryptBoolean(phoneSharing)
+	encryptedEmoji, err := field(opts.AboutEmoji, current.AboutEmoji, func(string) int { return 32 })
 	if err != nil {
-		return fmt.Errorf("encrypt phone sharing: %w", err)
+		return err
 	}
-
+	var encryptedPhoneSharing []byte
+	if opts.PhoneNumberSharing == nil && current.PhoneNumberSharing != "" {
+		encryptedPhoneSharing, err = decode(current.PhoneNumberSharing)
+	} else {
+		encryptedPhoneSharing, err = cipher.EncryptBoolean(opts.PhoneNumberSharing != nil && *opts.PhoneNumberSharing)
+	}
+	if err != nil {
+		return err
+	}
+	badges := []string{}
+	for _, badge := range current.Badges {
+		if badge.Visible {
+			badges = append(badges, badge.ID)
+		}
+	}
 	version, err := getProfileKeyVersion(profileKey, aci)
 	if err != nil {
 		return fmt.Errorf("get profile key version: %w", err)
@@ -455,16 +512,29 @@ func (s *Service) SetProfile(ctx context.Context, aci string, profileKey []byte,
 		return fmt.Errorf("get profile key commitment: %w", err)
 	}
 
+	payment := current.PaymentAddress
+	if opts.MobileCoinAddress != nil {
+		key, err := s.store.GetIdentityKeyPair()
+		if err != nil {
+			return err
+		}
+		defer key.Destroy()
+		payment, err = encryptPaymentAddress(cipher, key, opts.MobileCoinAddress)
+		if err != nil {
+			return err
+		}
+	}
 	profileWrite := &profileWrite{
 		Version:            version,
 		Name:               encryptedName,
 		About:              encryptedAbout,
 		AboutEmoji:         encryptedEmoji,
 		PhoneNumberSharing: encryptedPhoneSharing,
-		Avatar:             false,
-		SameAvatar:         true,
+		Avatar:             opts.Avatar != nil || (!opts.RemoveAvatar && current.Avatar != ""),
+		SameAvatar:         opts.Avatar == nil && !opts.RemoveAvatar,
+		PaymentAddress:     payment,
 		Commitment:         commitment,
-		BadgeIDs:           []string{},
+		BadgeIDs:           badges,
 	}
 
 	body, err := json.Marshal(profileWrite)
@@ -472,7 +542,7 @@ func (s *Service) SetProfile(ctx context.Context, aci string, profileKey []byte,
 		return fmt.Errorf("marshal profile: %w", err)
 	}
 
-	logf(s.logger, "setting profile: version=%s name=%q", version, name)
+	logf(s.logger, "setting profile")
 
 	respBody, status, err := s.transport.Put(ctx, "/v1/profile", body, &s.auth)
 	if err != nil {
@@ -483,6 +553,9 @@ func (s *Service) SetProfile(ctx context.Context, aci string, profileKey []byte,
 	}
 
 	logf(s.logger, "profile set successfully")
+	if opts.Avatar != nil {
+		return s.uploadAvatar(ctx, opts.Avatar, respBody, cipher)
+	}
 	return nil
 }
 
@@ -494,14 +567,13 @@ func (s *Service) SendTextMessage(ctx context.Context, recipient, text string) e
 	if isGroupID(recipient) {
 		return s.SendGroupMessage(ctx, recipient, text)
 	}
-	return s.sender.sendTextMessage(ctx, recipient, text)
+	return s.SendContent(ctx, recipient, false, &proto.Content{DataMessage: &proto.DataMessage{Body: &text}}, uint64(time.Now().UnixMilli()), false, false)
 }
 
 // SendGroupMessage sends a text message to a group.
 func (s *Service) SendGroupMessage(ctx context.Context, groupID string, text string) error {
 	return s.groupSender.sendGroupMessage(ctx, groupID, text)
 }
-
 
 // --- Sender proxy methods for code that still lives on Service (contactsync) ---
 
@@ -514,9 +586,30 @@ func (s *Service) sendRetryReceipt(ctx context.Context, senderACI string, sender
 	return s.sender.sendRetryReceipt(ctx, senderACI, senderDevice, content, msgType, timestamp)
 }
 
-// handleRetryReceipt delegates to sender (used as callback for Receiver).
-func (s *Service) handleRetryReceipt(ctx context.Context, requesterACI string, requesterDevice uint32) error {
-	return s.sender.handleRetryReceipt(ctx, requesterACI, requesterDevice)
+// A sender-key retry has no ratchet key and must leave direct sessions intact.
+func (s *Service) handleRetryReceipt(ctx context.Context, id string, device uint32, ts uint64, key *libsignal.PublicKey) error {
+	if key == nil {
+		return s.retryGroupMessages(ctx, id, device, ts)
+	}
+	archived, err := s.store.ArchiveMatchingSession(id, device, key)
+	if err != nil {
+		return err
+	}
+	if s.sendLog {
+		data, urgent, err := s.store.SentContent(id, device, ts)
+		if err != nil {
+			return err
+		}
+		if data != nil {
+			sender := *s.sender
+			sender.nonUrgent = !urgent
+			return sender.sendWithSealedFallback(ctx, id, data, ts)
+		}
+	}
+	if !archived {
+		return nil
+	}
+	return s.sender.resetSession(ctx, id, device)
 }
 
 // isGroupID returns true if s looks like a group ID (64 hex characters = 32 bytes).
@@ -532,3 +625,16 @@ func isGroupID(s string) bool {
 	return true
 }
 
+// A missing or malformed response body cannot turn an accepted send into a
+// failure, which would risk a duplicate delivery on retry.
+func (msg *outgoingMessageList) readSyncFlag(body []byte) {
+	if msg.needsSync == nil {
+		return
+	}
+	var result struct {
+		NeedsSync bool `json:"needsSync"`
+	}
+	if json.Unmarshal(body, &result) == nil && result.NeedsSync {
+		*msg.needsSync = true
+	}
+}

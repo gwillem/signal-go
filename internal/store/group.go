@@ -7,15 +7,24 @@ import (
 
 // Group represents a Signal group stored locally.
 type Group struct {
-	GroupID              string    // hex-encoded GroupIdentifier (32 bytes)
-	MasterKey            []byte    // 32-byte master key
-	Name                 string    // cached group name (may be empty)
-	Revision             int       // last known revision
-	MemberACIs           []string  // cached member ACIs (may be empty, not persisted)
-	UpdatedAt            time.Time // when this record was last updated
-	EndorsementsResponse []byte    // raw GroupSendEndorsementsResponse from server
-	EndorsementsExpiry   time.Time // when endorsements expire
-	DistributionID       string    // UUID for sender key distribution (random, per-group)
+	PendingMembers, RequestingMembers, BannedMembers                  []string
+	PermissionAddMember, PermissionEditDetails, PermissionSendMessage string
+	InviteLink                                                        string
+	Terminated                                                        bool
+	Labels                                                            map[string][2]string
+	AvatarURL                                                         string
+	AdminACIs                                                         []string
+	Description                                                       string
+	Expiration                                                        uint32
+	GroupID                                                           string    // hex-encoded GroupIdentifier (32 bytes)
+	MasterKey                                                         []byte    // 32-byte master key
+	Name                                                              string    // cached group name (may be empty)
+	Revision                                                          int       // last known revision
+	MemberACIs                                                        []string  // cached member ACIs (may be empty, not persisted)
+	UpdatedAt                                                         time.Time // when this record was last updated
+	EndorsementsResponse                                              []byte    // raw GroupSendEndorsementsResponse from server
+	EndorsementsExpiry                                                time.Time // when endorsements expire
+	DistributionID                                                    string    // UUID for sender key distribution (random, per-group)
 }
 
 // SaveGroup stores or updates a group record.
@@ -80,9 +89,18 @@ func (s *Store) GetAllGroups() ([]*Group, error) {
 	return groups, rows.Err()
 }
 
-// DeleteGroup removes a group from the store.
+// DeleteGroup also removes any undelivered content for this distribution.
 func (s *Store) DeleteGroup(groupID string) error {
-	_, err := s.db.Exec("DELETE FROM groups WHERE group_id = ?", groupID)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("DELETE FROM group_send_device WHERE distribution=(SELECT distribution_id FROM groups WHERE group_id=?)", groupID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("DELETE FROM groups WHERE group_id=?", groupID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
-

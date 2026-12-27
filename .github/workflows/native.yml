@@ -1,0 +1,77 @@
+name: Native signal-cli builds
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+          - platform: linux-amd64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - platform: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      TARGET: ${{ matrix.target }}
+      CGO_ENABLED: '1'
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang llvm libclang-dev musl-tools protobuf-compiler libprotobuf-dev
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: |
+          brew install protobuf llvm
+          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+      - name: Check platform and fetch pinned Rust source
+        run: |
+          test "$(go env GOOS)-$(go env GOARCH)" = "$PLATFORM"
+          tag=$(awk '$1 == "LIBSIGNAL_VERSION" {print $3}' Makefile)
+          git submodule update --init --depth=1 build/libsignal
+          git -C build/libsignal fetch --depth=1 origin tag "$tag"
+          rustup toolchain install "$(cat build/libsignal/rust-toolchain)" --profile minimal --target "$TARGET"
+      - name: Build native libsignal and test the Go bindings
+        run: |
+          make deps
+          make test TEST_FLAGS='-count=1 -vet=all -tags ffitrack'
+          make signal-cli
+          ./signal-cli --version
+      - name: Package native executable and FFI archive
+        run: |
+          mkdir dist
+          tar -czf "dist/signal-cli-$PLATFORM.tar.gz" signal-cli LICENSE
+          cp internal/libsignal/lib/libsignal-ffi.h dist/
+          cp "internal/libsignal/lib/$PLATFORM/libsignal_ffi.a" "dist/libsignal_ffi-$PLATFORM.a"
+          git rev-parse HEAD > dist/signal-go.commit
+          git -C build/libsignal rev-parse HEAD > dist/libsignal.commit
+          cd dist
+          shasum -a 256 ./*.a ./*.h ./*.tar.gz ./*.commit > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signal-cli-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error

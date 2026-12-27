@@ -18,12 +18,16 @@ import (
 // Sender handles encrypting and delivering Signal messages. It operates
 // against store interfaces and uses callbacks for HTTP operations.
 type Sender struct {
-	dataStore     senderDataStore
-	cryptoStore   senderCryptoStore
-	logger        *log.Logger
-	debugDir      string
-	localACI      string
-	localDeviceID int
+	retryGroupID                       []byte // set only when individually resending group content
+	remember                           func(*outgoingMessageList)
+	needsSync                          *bool
+	online, nonUrgent, implicit, story bool
+	dataStore                          senderDataStore
+	cryptoStore                        senderCryptoStore
+	logger                             *log.Logger
+	debugDir                           string
+	localACI                           string
+	localDeviceID                      int
 
 	// Callbacks for HTTP operations (provided by Service).
 	getPreKeys           func(ctx context.Context, recipient string, deviceID int) (*PreKeyResponse, error)
@@ -35,31 +39,23 @@ type Sender struct {
 // buildDataMessageContent builds a Content protobuf containing a DataMessage with the given
 // text, timestamp, profile key, and optionally a PNI signature. Returns the marshalled bytes.
 func (snd *Sender) buildDataMessageContent(text string, timestamp uint64) ([]byte, error) {
+	content := &proto.Content{DataMessage: &proto.DataMessage{Body: &text}}
+	if err := snd.prepareMessage(content, timestamp); err != nil {
+		return nil, err
+	}
+	return pb.Marshal(content)
+}
+
+func (snd *Sender) prepareMessage(content *proto.Content, timestamp uint64) error {
 	acct, err := snd.dataStore.LoadAccount()
 	if err != nil {
-		return nil, fmt.Errorf("sender: load account: %w", err)
+		return fmt.Errorf("sender: load account: %w", err)
 	}
-
-	expireTimer := uint32(0)
-	requiredProtocolVersion := uint32(0)
-	expireTimerVersion := uint32(1)
-
-	dm := &proto.DataMessage{
-		Body:                    &text,
-		Timestamp:               &timestamp,
-		ExpireTimer:             &expireTimer,
-		RequiredProtocolVersion: &requiredProtocolVersion,
-		ExpireTimerVersion:      &expireTimerVersion,
+	if acct == nil {
+		prepareData(dataMessage(content), timestamp, nil)
+		return nil
 	}
-
-	if acct != nil && len(acct.ProfileKey) > 0 {
-		dm.ProfileKey = acct.ProfileKey
-	}
-
-	content := &proto.Content{
-		DataMessage: dm,
-	}
-
+	prepareData(dataMessage(content), timestamp, acct.ProfileKey)
 	// Include PNI signature to help recipients link our ACI and PNI identities.
 	pniSig, err := snd.createPniSignatureMessage(acct)
 	if err != nil {
@@ -69,7 +65,7 @@ func (snd *Sender) buildDataMessageContent(text string, timestamp uint64) ([]byt
 		logf(snd.logger, "sender: including PNI signature in message")
 	}
 
-	return pb.Marshal(content)
+	return nil
 }
 
 func (snd *Sender) sendTextMessage(ctx context.Context, recipient string, text string) error {
@@ -224,6 +220,11 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 	paddedContent []byte, senderCert *libsignal.SenderCertificate, accessKey []byte,
 	deviceIDs []int, timestamp uint64,
 ) error {
+	local, err := libsignal.NewAddress(snd.localACI, uint32(snd.localDeviceID))
+	if err != nil {
+		return fmt.Errorf("local address: %w", err)
+	}
+	defer local.Destroy()
 	now := time.Now()
 
 	var messages []outgoingMessage
@@ -264,7 +265,7 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 				return fmt.Errorf("sealed sender: build pre-key bundle: %w", err)
 			}
 
-			if err := libsignal.ProcessPreKeyBundle(bundle, addr, snd.cryptoStore, snd.cryptoStore, now); err != nil {
+			if err := libsignal.ProcessPreKeyBundle(bundle, addr, local, snd.cryptoStore, snd.cryptoStore, now); err != nil {
 				bundle.Destroy()
 				addr.Destroy()
 				return fmt.Errorf("sealed sender: process pre-key bundle: %w", err)
@@ -281,7 +282,7 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 		}
 
 		// Encrypt the inner message
-		ciphertext, err := libsignal.Encrypt(paddedContent, addr, snd.cryptoStore, snd.cryptoStore, now)
+		ciphertext, err := libsignal.Encrypt(paddedContent, addr, local, snd.cryptoStore, snd.cryptoStore, now)
 		if err != nil {
 			addr.Destroy()
 			return fmt.Errorf("sealed sender: encrypt: %w", err)
@@ -294,8 +295,8 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 		usmc, err := libsignal.NewUnidentifiedSenderMessageContent(
 			ciphertext,
 			senderCert,
-			libsignal.ContentHintResendable,
-			nil, // no group ID for 1:1 messages
+			snd.contentHint(),
+			snd.retryGroupID,
 		)
 		ciphertext.Destroy()
 		if err != nil {
@@ -323,15 +324,22 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 
 	// Send via sealed sender endpoint
 	msgList := &outgoingMessageList{
+		story:       snd.story,
+		needsSync:   snd.needsSync,
 		Destination: recipient,
 		Timestamp:   timestamp,
 		Messages:    messages,
-		Urgent:      true,
+		Urgent:      !snd.nonUrgent,
+		Online:      snd.online,
 	}
 
 	logf(snd.logger, "sealed sender: sending to %s (%d devices)", recipient, len(messages))
 
-	return snd.sendSealedHTTPMsg(ctx, recipient, msgList, accessKey)
+	sendErr := snd.sendSealedHTTPMsg(ctx, recipient, msgList, accessKey)
+	if sendErr == nil && snd.remember != nil {
+		snd.remember(msgList)
+	}
+	return sendErr
 }
 
 // envelopeTypeForCiphertext maps libsignal CiphertextMessage types to Signal

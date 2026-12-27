@@ -1,5 +1,17 @@
 # libsignal Architecture Reference
 
+## Current binding notes for v0.110.0
+
+The authoritative C ABI is `swift/Sources/SignalFfi/signal_ffi.h`. Session
+setup, encryption and decryption receive the remote address followed by
+the local service ID and device as a protocol address. The identity callback
+transfers both private and public keys to Rust. The archived-session callback
+follows libsignal's default and leaves the active identity unchanged.
+The Go bridge initializes callback structs in C so the compiler checks
+function signatures against the upstream header.
+
+## Historical reference
+
 Reference for Go FFI consumers of `libsignal` v0.87.0. All paths are relative to the libsignal repository root.
 
 ## Crate Structure

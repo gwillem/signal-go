@@ -30,13 +30,13 @@ func wrapError(err *C.SignalFfiError) error {
 
 	code := C.signal_error_get_type(err)
 
-	var msgPtr *C.char
-	// v0.87.0 changed the signature and now this can return an error too.
-	// We ignore the error from get_message since we already have an error.
-	_ = C.signal_error_get_message(&msgPtr, C.SignalUnwindSafeArgSignalFfiError(err))
+	var msgPtr C.SignalCStringPtr
+	if detailErr := C.signal_error_get_message(&msgPtr, err); detailErr != nil {
+		C.signal_error_free(detailErr)
+	}
 	var msg string
 	if msgPtr != nil {
-		msg = C.GoString(msgPtr)
+		msg = C.GoString((*C.char)(unsafe.Pointer(msgPtr)))
 		C.signal_free_string(msgPtr)
 	}
 
@@ -46,10 +46,32 @@ func wrapError(err *C.SignalFfiError) error {
 // freeOwnedBuffer copies data from a SignalOwnedBuffer into a Go byte slice
 // and frees the C-allocated memory.
 func freeOwnedBuffer(buf C.SignalOwnedBuffer) []byte {
-	if buf.base == nil || buf.length == 0 {
+	if buf.base == nil {
 		return nil
 	}
 	data := C.GoBytes(unsafe.Pointer(buf.base), C.int(buf.length))
 	C.signal_free_buffer(buf.base, buf.length)
 	return data
+}
+
+// Keep error codes aligned with the pinned C header, including when a
+// libsignal version changes the wording of its diagnostic messages.
+const (
+	ErrorInternal           = C.SignalErrorCodeInternalError
+	ErrorUntrustedIdentity  = C.SignalErrorCodeUntrustedIdentity
+	ErrorRateLimited        = C.SignalErrorCodeRateLimited
+	ErrorRateLimitChallenge = C.SignalErrorCodeRateLimitChallenge
+	ErrorInvalidSignature   = C.SignalErrorCodeInvalidSignature
+)
+
+func (e *Error) IsNetworkError() bool {
+	switch e.Code {
+	case C.SignalErrorCodeIoError, C.SignalErrorCodeConnectionTimedOut, C.SignalErrorCodeNetworkProtocol,
+		C.SignalErrorCodeWebSocket, C.SignalErrorCodeConnectionFailed, C.SignalErrorCodeChatServiceInactive,
+		C.SignalErrorCodeRequestTimedOut, C.SignalErrorCodePossibleCaptiveNetwork, C.SignalErrorCodeSvrRequestFailed,
+		C.SignalErrorCodeAppExpired, C.SignalErrorCodeDeviceDeregistered, C.SignalErrorCodeConnectionInvalidated,
+		C.SignalErrorCodeConnectedElsewhere:
+		return true
+	}
+	return false
 }

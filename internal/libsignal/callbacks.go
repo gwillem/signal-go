@@ -7,7 +7,7 @@ package libsignal
 // converting by-value wrapper structs to raw pointers.
 extern int bridge_load_session(void *ctx, SignalMutPointerSessionRecord *recordp, SignalMutPointerProtocolAddress address);
 extern int bridge_store_session(void *ctx, SignalMutPointerProtocolAddress address, SignalMutPointerSessionRecord record);
-extern int bridge_get_identity_key_pair(void *ctx, SignalMutPointerPrivateKey *keyp);
+extern int bridge_get_identity_key_pair(void *ctx, SignalPairOfMutPointerPrivateKeyMutPointerPublicKey *keyp);
 extern int bridge_get_local_registration_id(void *ctx, uint32_t *idp);
 extern int bridge_save_identity_key(void *ctx, uint8_t *out, SignalMutPointerProtocolAddress address, SignalMutPointerPublicKey key);
 extern int bridge_get_identity_key(void *ctx, SignalMutPointerPublicKey *keyp, SignalMutPointerProtocolAddress address);
@@ -24,6 +24,66 @@ extern int bridge_load_sender_key(void *ctx, SignalMutPointerSenderKeyRecord *re
 extern int bridge_store_sender_key(void *ctx, SignalMutPointerProtocolAddress sender, SignalUuid distribution_id, SignalMutPointerSenderKeyRecord record);
 // No-op destroy function - Go handles actual cleanup via deferred cleanup functions.
 extern void bridge_noop_destroy(void *ctx);
+
+static inline SignalSessionStore makeSessionStore(void *ctx) {
+    return (SignalSessionStore){
+        .ctx = ctx,
+        .load_session = bridge_load_session,
+        .store_session = bridge_store_session,
+        .destroy = bridge_noop_destroy,
+    };
+}
+// Match libsignal's default for archived sessions. Never replace the active identity.
+static inline int bridge_record_received(void *ctx, SignalMutPointerProtocolAddress addr, SignalMutPointerPublicKey key) {
+    return 0;
+}
+
+static inline SignalIdentityKeyStore makeIdentityKeyStore(void *ctx) {
+    return (SignalIdentityKeyStore){
+        .ctx = ctx,
+        .get_local_identity_key_pair = bridge_get_identity_key_pair,
+        .get_local_registration_id = bridge_get_local_registration_id,
+        .get_identity_key = bridge_get_identity_key,
+        .save_identity_key = bridge_save_identity_key,
+        .record_received_identity_key = bridge_record_received,
+        .is_trusted_identity = bridge_is_trusted_identity,
+        .destroy = bridge_noop_destroy,
+    };
+}
+static inline SignalPreKeyStore makePreKeyStore(void *ctx) {
+    return (SignalPreKeyStore){
+        .ctx = ctx,
+        .load_pre_key = bridge_load_pre_key,
+        .store_pre_key = bridge_store_pre_key,
+        .remove_pre_key = bridge_remove_pre_key,
+        .destroy = bridge_noop_destroy,
+    };
+}
+static inline SignalSignedPreKeyStore makeSignedPreKeyStore(void *ctx) {
+    return (SignalSignedPreKeyStore){
+        .ctx = ctx,
+        .load_signed_pre_key = bridge_load_signed_pre_key,
+        .store_signed_pre_key = bridge_store_signed_pre_key,
+        .destroy = bridge_noop_destroy,
+    };
+}
+static inline SignalKyberPreKeyStore makeKyberPreKeyStore(void *ctx) {
+    return (SignalKyberPreKeyStore){
+        .ctx = ctx,
+        .load_kyber_pre_key = bridge_load_kyber_pre_key,
+        .store_kyber_pre_key = bridge_store_kyber_pre_key,
+        .mark_kyber_pre_key_used = bridge_mark_kyber_pre_key_used,
+        .destroy = bridge_noop_destroy,
+    };
+}
+static inline SignalSenderKeyStore makeSenderKeyStore(void *ctx) {
+    return (SignalSenderKeyStore){
+        .ctx = ctx,
+        .load_sender_key = bridge_load_sender_key,
+        .store_sender_key = bridge_store_sender_key,
+        .destroy = bridge_noop_destroy,
+    };
+}
 */
 import "C"
 import (
@@ -32,17 +92,12 @@ import (
 	"unsafe"
 )
 
-// callbackLogger is an optional logger for CGO callback diagnostics.
-// Set via SetCallbackLogger. When nil, callback errors are silent
-// (the -1 return code still propagates to Rust/libsignal).
-var callbackLogger *log.Logger
-
-// SetCallbackLogger sets the logger for CGO callback error diagnostics.
-func SetCallbackLogger(l *log.Logger) { callbackLogger = l }
-
-func callbackErrf(format string, args ...any) {
-	if callbackLogger != nil {
-		callbackLogger.Printf(format, args...)
+// Keep callback diagnostics scoped to the account that owns the store.
+func callbackErrf(store any, format string, args ...any) {
+	if source, ok := store.(interface{ CallbackLogger() *log.Logger }); ok {
+		if logger := source.CallbackLogger(); logger != nil {
+			logger.Printf(format, args...)
+		}
 	}
 }
 
@@ -55,11 +110,12 @@ func goLoadSession(ctx unsafe.Pointer, recordp *C.SignalMutPointerSessionRecord,
 	rec, err := store.LoadSession(addr)
 	addr.ptr = nil // prevent Destroy of borrowed pointer
 	if err != nil {
-		callbackErrf("load_session: %v", err)
+		callbackErrf(store, "load_session: %v", err)
 		return -1
 	}
 	if rec != nil {
 		recordp.raw = rec.ptr
+		releaseOwned(rec)
 	}
 	return 0
 }
@@ -72,7 +128,7 @@ func goStoreSession(ctx unsafe.Pointer, address *C.SignalProtocolAddress, record
 	// Serialize the borrowed C pointer to bytes — pass directly to store
 	var buf C.SignalOwnedBuffer
 	if err := wrapError(C.signal_session_record_serialize(&buf, C.SignalConstPointerSessionRecord{raw: record})); err != nil {
-		callbackErrf("store_session: serialize: %v", err)
+		callbackErrf(store, "store_session: serialize: %v", err)
 		return -1
 	}
 	data := freeOwnedBuffer(buf)
@@ -80,7 +136,7 @@ func goStoreSession(ctx unsafe.Pointer, address *C.SignalProtocolAddress, record
 	err := store.StoreSession(addr, data)
 	addr.ptr = nil
 	if err != nil {
-		callbackErrf("store_session: store: %v", err)
+		callbackErrf(store, "store_session: store: %v", err)
 		return -1
 	}
 	return 0
@@ -89,16 +145,27 @@ func goStoreSession(ctx unsafe.Pointer, address *C.SignalProtocolAddress, record
 // --- Identity Key Store callbacks ---
 
 //export goGetIdentityKeyPair
-func goGetIdentityKeyPair(ctx unsafe.Pointer, keyp *C.SignalMutPointerPrivateKey) C.int {
+func goGetIdentityKeyPair(ctx unsafe.Pointer, keyp *C.SignalPairOfMutPointerPrivateKeyMutPointerPublicKey) C.int {
 	store := restorePointer(ctx).(IdentityKeyStore)
 	key, err := store.GetIdentityKeyPair()
 	if err != nil {
-		callbackErrf("get_identity_key_pair: %v", err)
+		callbackErrf(store, "get_identity_key_pair: %v", err)
 		return -1
 	}
-	if key != nil {
-		keyp.raw = key.ptr
+	if key == nil {
+		return -1
 	}
+	pub, err := key.PublicKey()
+	if err != nil {
+		key.Destroy()
+		callbackErrf(store, "get_identity_key_pair: %v", err)
+		return -1
+	}
+	// Both allocations transfer to Rust.
+	keyp.first.raw = key.ptr
+	releaseOwned(key)
+	keyp.second.raw = pub.ptr
+	releaseOwned(pub)
 	return 0
 }
 
@@ -107,7 +174,7 @@ func goGetLocalRegistrationId(ctx unsafe.Pointer, idp *C.uint32_t) C.int {
 	store := restorePointer(ctx).(IdentityKeyStore)
 	id, err := store.GetLocalRegistrationID()
 	if err != nil {
-		callbackErrf("get_local_registration_id: %v", err)
+		callbackErrf(store, "get_local_registration_id: %v", err)
 		return -1
 	}
 	*idp = C.uint32_t(id)
@@ -122,7 +189,7 @@ func goSaveIdentityKey(ctx unsafe.Pointer, out *C.uint8_t, address *C.SignalProt
 	// Serialize the borrowed C pointer to bytes — pass directly to store
 	var buf C.SignalOwnedBuffer
 	if err := wrapError(C.signal_publickey_serialize(&buf, C.SignalConstPointerPublicKey{raw: key})); err != nil {
-		callbackErrf("save_identity_key: serialize public key: %v", err)
+		callbackErrf(store, "save_identity_key: serialize public key: %v", err)
 		return -1
 	}
 	data := freeOwnedBuffer(buf)
@@ -130,7 +197,7 @@ func goSaveIdentityKey(ctx unsafe.Pointer, out *C.uint8_t, address *C.SignalProt
 	replaced, err := store.SaveIdentityKey(addr, data)
 	addr.ptr = nil
 	if err != nil {
-		callbackErrf("save_identity_key: store: %v", err)
+		callbackErrf(store, "save_identity_key: store: %v", err)
 		return -1
 	}
 
@@ -150,11 +217,12 @@ func goGetIdentityKey(ctx unsafe.Pointer, keyp *C.SignalMutPointerPublicKey, add
 	key, err := store.GetIdentityKey(addr)
 	addr.ptr = nil
 	if err != nil {
-		callbackErrf("get_identity_key: %v", err)
+		callbackErrf(store, "get_identity_key: %v", err)
 		return -1
 	}
 	if key != nil {
 		keyp.raw = key.ptr
+		releaseOwned(key)
 	}
 	return 0
 }
@@ -168,7 +236,7 @@ func goIsTrustedIdentity(ctx unsafe.Pointer, out *C.bool, address *C.SignalProto
 	addr.ptr = nil
 	pub.ptr = nil // prevent Destroy of borrowed pointer
 	if err != nil {
-		callbackErrf("is_trusted_identity: %v", err)
+		callbackErrf(store, "is_trusted_identity: %v", err)
 		return -1
 	}
 	*out = C.bool(trusted)
@@ -182,11 +250,12 @@ func goLoadPreKey(ctx unsafe.Pointer, recordp *C.SignalMutPointerPreKeyRecord, i
 	store := restorePointer(ctx).(PreKeyStore)
 	rec, err := store.LoadPreKey(uint32(id))
 	if err != nil {
-		callbackErrf("load_pre_key(%d): %v", id, err)
+		callbackErrf(store, "load_pre_key(%d): %v", id, err)
 		return -1
 	}
 	if rec != nil {
 		recordp.raw = rec.ptr
+		releaseOwned(rec)
 	}
 	return 0
 }
@@ -228,6 +297,7 @@ func goLoadSignedPreKey(ctx unsafe.Pointer, recordp *C.SignalMutPointerSignedPre
 	}
 	if rec != nil {
 		recordp.raw = rec.ptr
+		releaseOwned(rec)
 	}
 	return 0
 }
@@ -260,6 +330,7 @@ func goLoadKyberPreKey(ctx unsafe.Pointer, recordp *C.SignalMutPointerKyberPreKe
 	}
 	if rec != nil {
 		recordp.raw = rec.ptr
+		releaseOwned(rec)
 	}
 	return 0
 }
@@ -317,11 +388,12 @@ func goLoadSenderKey(ctx unsafe.Pointer, recordp *C.SignalMutPointerSenderKeyRec
 	rec, err := store.LoadSenderKey(addr, distID)
 	addr.ptr = nil // prevent Destroy of borrowed pointer
 	if err != nil {
-		callbackErrf("load_sender_key: %v", err)
+		callbackErrf(store, "load_sender_key: %v", err)
 		return -1
 	}
 	if rec != nil {
 		recordp.raw = rec.ptr
+		releaseOwned(rec)
 	}
 	return 0
 }
@@ -356,12 +428,8 @@ func goStoreSenderKey(ctx unsafe.Pointer, sender *C.SignalProtocolAddress, distr
 
 func wrapSessionStore(store SessionStore) (*C.SignalSessionStore, func()) {
 	ctx := savePointer(store)
-	cStore := &C.SignalSessionStore{
-		ctx:           ctx,
-		load_session:  C.SignalFfiBridgeSessionStoreLoadSession(C.bridge_load_session),
-		store_session: C.SignalFfiBridgeSessionStoreStoreSession(C.bridge_store_session),
-		destroy:       C.SignalFfiBridgeSessionStoreDestroy(C.bridge_noop_destroy),
-	}
+	value := C.makeSessionStore(ctx)
+	cStore := &value
 	// Pin the C struct so GC doesn't move it during Rust callbacks
 	var pinner runtime.Pinner
 	pinner.Pin(cStore)
@@ -373,15 +441,8 @@ func wrapSessionStore(store SessionStore) (*C.SignalSessionStore, func()) {
 
 func wrapIdentityKeyStore(store IdentityKeyStore) (*C.SignalIdentityKeyStore, func()) {
 	ctx := savePointer(store)
-	cStore := &C.SignalIdentityKeyStore{
-		ctx:                            ctx,
-		get_local_identity_private_key: C.SignalFfiBridgeIdentityKeyStoreGetLocalIdentityPrivateKey(C.bridge_get_identity_key_pair),
-		get_local_registration_id:      C.SignalFfiBridgeIdentityKeyStoreGetLocalRegistrationId(C.bridge_get_local_registration_id),
-		get_identity_key:               C.SignalFfiBridgeIdentityKeyStoreGetIdentityKey(C.bridge_get_identity_key),
-		save_identity_key:              C.SignalFfiBridgeIdentityKeyStoreSaveIdentityKey(C.bridge_save_identity_key),
-		is_trusted_identity:            C.SignalFfiBridgeIdentityKeyStoreIsTrustedIdentity(C.bridge_is_trusted_identity),
-		destroy:                        C.SignalFfiBridgeIdentityKeyStoreDestroy(C.bridge_noop_destroy),
-	}
+	value := C.makeIdentityKeyStore(ctx)
+	cStore := &value
 	// Pin the C struct so GC doesn't move it during Rust callbacks
 	var pinner runtime.Pinner
 	pinner.Pin(cStore)
@@ -393,13 +454,8 @@ func wrapIdentityKeyStore(store IdentityKeyStore) (*C.SignalIdentityKeyStore, fu
 
 func wrapPreKeyStore(store PreKeyStore) (*C.SignalPreKeyStore, func()) {
 	ctx := savePointer(store)
-	cStore := &C.SignalPreKeyStore{
-		ctx:            ctx,
-		load_pre_key:   C.SignalFfiBridgePreKeyStoreLoadPreKey(C.bridge_load_pre_key),
-		store_pre_key:  C.SignalFfiBridgePreKeyStoreStorePreKey(C.bridge_store_pre_key),
-		remove_pre_key: C.SignalFfiBridgePreKeyStoreRemovePreKey(C.bridge_remove_pre_key),
-		destroy:        C.SignalFfiBridgePreKeyStoreDestroy(C.bridge_noop_destroy),
-	}
+	value := C.makePreKeyStore(ctx)
+	cStore := &value
 	// Pin the C struct so GC doesn't move it during Rust callbacks
 	var pinner runtime.Pinner
 	pinner.Pin(cStore)
@@ -411,12 +467,8 @@ func wrapPreKeyStore(store PreKeyStore) (*C.SignalPreKeyStore, func()) {
 
 func wrapSignedPreKeyStore(store SignedPreKeyStore) (*C.SignalSignedPreKeyStore, func()) {
 	ctx := savePointer(store)
-	cStore := &C.SignalSignedPreKeyStore{
-		ctx:                  ctx,
-		load_signed_pre_key:  C.SignalFfiBridgeSignedPreKeyStoreLoadSignedPreKey(C.bridge_load_signed_pre_key),
-		store_signed_pre_key: C.SignalFfiBridgeSignedPreKeyStoreStoreSignedPreKey(C.bridge_store_signed_pre_key),
-		destroy:              C.SignalFfiBridgeSignedPreKeyStoreDestroy(C.bridge_noop_destroy),
-	}
+	value := C.makeSignedPreKeyStore(ctx)
+	cStore := &value
 	// Pin the C struct so GC doesn't move it during Rust callbacks
 	var pinner runtime.Pinner
 	pinner.Pin(cStore)
@@ -428,13 +480,8 @@ func wrapSignedPreKeyStore(store SignedPreKeyStore) (*C.SignalSignedPreKeyStore,
 
 func wrapKyberPreKeyStore(store KyberPreKeyStore) (*C.SignalKyberPreKeyStore, func()) {
 	ctx := savePointer(store)
-	cStore := &C.SignalKyberPreKeyStore{
-		ctx:                     ctx,
-		load_kyber_pre_key:      C.SignalFfiBridgeKyberPreKeyStoreLoadKyberPreKey(C.bridge_load_kyber_pre_key),
-		store_kyber_pre_key:     C.SignalFfiBridgeKyberPreKeyStoreStoreKyberPreKey(C.bridge_store_kyber_pre_key),
-		mark_kyber_pre_key_used: C.SignalFfiBridgeKyberPreKeyStoreMarkKyberPreKeyUsed(C.bridge_mark_kyber_pre_key_used),
-		destroy:                 C.SignalFfiBridgeKyberPreKeyStoreDestroy(C.bridge_noop_destroy),
-	}
+	value := C.makeKyberPreKeyStore(ctx)
+	cStore := &value
 	// Pin the C struct so GC doesn't move it during Rust callbacks
 	var pinner runtime.Pinner
 	pinner.Pin(cStore)
@@ -446,12 +493,8 @@ func wrapKyberPreKeyStore(store KyberPreKeyStore) (*C.SignalKyberPreKeyStore, fu
 
 func wrapSenderKeyStore(store SenderKeyStore) (*C.SignalSenderKeyStore, func()) {
 	ctx := savePointer(store)
-	cStore := &C.SignalSenderKeyStore{
-		ctx:              ctx,
-		load_sender_key:  C.SignalFfiBridgeSenderKeyStoreLoadSenderKey(C.bridge_load_sender_key),
-		store_sender_key: C.SignalFfiBridgeSenderKeyStoreStoreSenderKey(C.bridge_store_sender_key),
-		destroy:          C.SignalFfiBridgeSenderKeyStoreDestroy(C.bridge_noop_destroy),
-	}
+	value := C.makeSenderKeyStore(ctx)
+	cStore := &value
 	// Pin the C struct so GC doesn't move it during Rust callbacks
 	var pinner runtime.Pinner
 	pinner.Pin(cStore)

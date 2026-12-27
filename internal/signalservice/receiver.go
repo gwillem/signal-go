@@ -3,15 +3,16 @@ package signalservice
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/base64"
 	"fmt"
 	"iter"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gwillem/signal-go/internal/libsignal"
 	"github.com/gwillem/signal-go/internal/proto"
 	"github.com/gwillem/signal-go/internal/signalcrypto"
@@ -24,33 +25,52 @@ import (
 // enrichment, and retry receipts. It is created by Service.ReceiveMessages and
 // operates against interfaces to enable testing with mocks.
 type Receiver struct {
-	dataStore   receiverDataStore
-	cryptoStore cryptoStore
-	logger      *log.Logger
-	debugDir    string
-	localACI    string
-	tlsConfig   *tls.Config
+	delivered         func(string, uint32, []uint64) error
+	staging           bool
+	replyToSync       func(context.Context, string, uint32, proto.SyncMessage_Request_Type) error
+	ignoreAvatars     bool
+	applyNumberChange func(*proto.SyncMessage_PniChangeNumber, string) error
+	dataStore         receiverDataStore
+	cryptoStore       cryptoStore
+	logger            *log.Logger
+	debugDir          string
+	localACI          string
+	localDeviceID     int
+	httpTransport     http.RoundTripper
 
 	// Callbacks for cross-boundary operations (provided by Service).
 	sendRetryReceipt   func(ctx context.Context, senderACI string, senderDevice uint32, content []byte, msgType uint8, timestamp uint64) error
-	handleRetryReceipt func(ctx context.Context, requesterACI string, requesterDevice uint32) error
+	handleRetryReceipt func(context.Context, string, uint32, uint64, *libsignal.PublicKey) error
 	getProfile         func(ctx context.Context, aci string, profileKey []byte) (*profileResponse, error)
 	fetchGroupDetails  func(ctx context.Context, group *store.Group) error
 }
 
 // Message represents a received Signal message.
 type Message struct {
-	Sender       string    // sender ACI UUID
-	SenderNumber string    // sender phone number (if known from contacts)
-	SenderName   string    // sender display name (if known from contacts)
-	Device       uint32    // sender device ID
-	Timestamp    time.Time // sender timestamp
-	Body         string    // text content
-	SyncTo       string    // recipient ACI if this is a SyncMessage (sent by our other device)
-	SyncToNumber string    // recipient phone number (if known from contacts)
-	SyncToName   string    // recipient display name (if known from contacts)
-	GroupID      string    // group identifier (hex) if this is a group message
-	GroupName    string    // group name (if known)
+	ServerReceivedTimestamp  uint64
+	ServerDeliveredTimestamp uint64
+	UnidentifiedSender       bool
+	SyncRead                 []*proto.SyncMessage_Read `json:"-"`
+	SyncBlocked              store.BlockList           `json:"-"`
+	ContactsSync             bool                      `json:"-"`
+	ReceiptWhen              uint64                    `json:"-"`
+	Data                     *proto.DataMessage        `json:"-"`
+	EditTarget               uint64                    `json:"-"`
+	Typing                   *proto.TypingMessage      `json:"-"`
+	Receipt                  *proto.ReceiptMessage     `json:"-"`
+	Story                    *proto.StoryMessage       `json:"-"`
+	IsSync                   bool                      `json:"-"`
+	Sender                   string                    // sender ACI UUID
+	SenderNumber             string                    // sender phone number (if known from contacts)
+	SenderName               string                    // sender display name (if known from contacts)
+	Device                   uint32                    // sender device ID
+	Timestamp                time.Time                 // sender timestamp
+	Body                     string                    // text content
+	SyncTo                   string                    // recipient ACI if this is a SyncMessage (sent by our other device)
+	SyncToNumber             string                    // recipient phone number (if known from contacts)
+	SyncToName               string                    // recipient display name (if known from contacts)
+	GroupID                  string                    // group identifier (hex) if this is a group message
+	GroupName                string                    // group name (if known)
 }
 
 // ReceiveMessages connects to the authenticated WebSocket and returns an iterator
@@ -66,8 +86,11 @@ func (s *Service) ReceiveMessages(ctx context.Context) iter.Seq2[Message, error]
 
 		wsEndpoint := s.wsURL + "/v1/websocket/"
 		headers := buildWebSocketHeaders(s.auth)
+		if s.receiveStories {
+			headers.Set("X-Signal-Receive-Stories", "true")
+		}
 		logf(s.logger, "connecting to WebSocket url=%s user=%s", wsEndpoint, s.auth.Username)
-		conn, err := signalws.DialPersistent(ctx, wsEndpoint, s.tlsConfig,
+		conn, err := signalws.DialPersistent(ctx, wsEndpoint, s.httpTransport,
 			signalws.WithHeaders(headers),
 			signalws.WithKeepAliveCallback(func(rtt time.Duration) {
 				logf(s.logger, "keep-alive OK rtt=%s", rtt)
@@ -80,17 +103,18 @@ func (s *Service) ReceiveMessages(ctx context.Context) iter.Seq2[Message, error]
 		defer conn.Close()
 		logf(s.logger, "connected, waiting for messages")
 
-		r := &Receiver{
-			dataStore:          s.store,
-			cryptoStore:        s.store,
-			logger:             s.logger,
-			debugDir:           s.debugDir,
-			localACI:           s.localACI,
-			tlsConfig:          s.tlsConfig,
+		r := &Receiver{staging: s.staging(), ignoreAvatars: s.ignoreAvatars,
+			applyNumberChange: s.applyNumberChange, replyToSync: s.replyToSync,
+			dataStore:   s.store,
+			cryptoStore: s.store,
+			logger:      s.logger,
+			debugDir:    s.debugDir,
+			localACI:    s.localACI, localDeviceID: s.localDeviceID,
+			httpTransport:      s.httpTransport,
 			sendRetryReceipt:   s.sendRetryReceipt,
-			handleRetryReceipt: s.handleRetryReceipt,
-			getProfile:         s.GetProfile,
-			fetchGroupDetails:  s.FetchGroupDetails,
+			handleRetryReceipt: s.handleRetryReceipt, delivered: s.store.Delivered,
+			getProfile:        s.GetProfile,
+			fetchGroupDetails: s.FetchGroupDetails,
 		}
 		r.run(ctx, conn, yield)
 	}
@@ -147,19 +171,43 @@ func (r *Receiver) run(ctx context.Context, conn wsConn, yield func(Message, err
 		_ = conn.SendResponse(ctx, req.GetId(), 200, "OK")
 
 		if msg == nil {
-			// Non-text message (typing indicator, receipt, etc.) — skip.
+			// Internal control message.
 			continue
 		}
 
+		for _, header := range req.GetHeaders() {
+			if name, v, ok := strings.Cut(header, ":"); ok && strings.EqualFold(name, "X-Signal-Timestamp") {
+				msg.ServerDeliveredTimestamp, _ = strconv.ParseUint(strings.TrimSpace(v), 10, 64)
+				break
+			}
+		}
 		if !yield(*msg, nil) {
 			return
 		}
 	}
 }
 
+// serviceID handles the binary fields used by current Signal servers and
+// the older string fields. ACI is 16 bytes, PNI adds a leading kind byte.
+func serviceID(raw []byte, legacy string) string {
+	if len(raw) == 0 {
+		return legacy
+	}
+	var prefix string
+	if len(raw) == 17 && raw[0] == 1 {
+		prefix = "PNI:"
+		raw = raw[1:]
+	}
+	id, err := uuid.FromBytes(raw)
+	if err != nil || id == uuid.Nil {
+		return ""
+	}
+	return prefix + id.String()
+}
+
 // handleEnvelope parses an Envelope protobuf and decrypts the content.
-// Returns nil, nil for envelopes that don't contain a text message (e.g. delivery receipts).
-func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, error) {
+// Returns nil, nil for internal control traffic.
+func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (result *Message, err error) {
 	var env proto.Envelope
 	if err := pb.Unmarshal(data, &env); err != nil {
 		return nil, fmt.Errorf("unmarshal envelope: %w", err)
@@ -168,18 +216,45 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 	dumpEnvelope(r.debugDir, data, &env, r.logger)
 
 	envType := env.GetType()
+	defer func() {
+		if result != nil {
+			result.ServerReceivedTimestamp = env.GetServerTimestamp()
+			result.UnidentifiedSender = envType == proto.Envelope_UNIDENTIFIED_SENDER
+		}
+	}()
+	senderACI := serviceID(env.SourceServiceIdBinary, env.GetSourceServiceId())
+	destServiceID := serviceID(env.DestinationServiceIdBinary, env.GetDestinationServiceId())
+	if (len(env.DestinationServiceIdBinary) > 0 && destServiceID == "") || (envType != proto.Envelope_UNIDENTIFIED_SENDER && envType != proto.Envelope_SERVER_DELIVERY_RECEIPT && senderACI == "") {
+		return nil, fmt.Errorf("missing or invalid envelope service ID")
+	}
 	logf(r.logger, "envelope type=%v sender=%s device=%d timestamp=%d contentLen=%d destination=%s",
-		envType, env.GetSourceServiceId(), env.GetSourceDevice(), env.GetTimestamp(), len(env.GetContent()), env.GetDestinationServiceId())
+		envType, senderACI, env.GetSourceDevice(), env.GetTimestamp(), len(env.GetContent()), destServiceID)
 
 	// Use PNI identity if message is addressed to our PNI.
 	// iPhone sends messages to PNI when the contact was discovered via phone number lookup (CDSI).
 	var identityStore libsignal.IdentityKeyStore = r.cryptoStore
-	destServiceID := env.GetDestinationServiceId()
+
 	if strings.HasPrefix(destServiceID, "PNI:") {
 		logf(r.logger, "message addressed to PNI, using PNI identity for decryption")
 		identityStore = r.dataStore.PNI()
 	}
 
+	if envType == proto.Envelope_SERVER_DELIVERY_RECEIPT {
+		if senderACI == "" || env.GetSourceDevice() == 0 || env.GetTimestamp() == 0 {
+			return nil, nil
+		}
+		if blocked, err := r.blocked(senderACI, &proto.Content{}); err != nil || blocked {
+			return nil, err
+		}
+		receipt := &proto.ReceiptMessage{Type: proto.ReceiptMessage_DELIVERY.Enum(), Timestamp: []uint64{env.GetTimestamp()}}
+		r.recordDelivery(senderACI, env.GetSourceDevice(), receipt)
+		msg := &Message{Sender: senderACI, Device: env.GetSourceDevice(), Timestamp: time.UnixMilli(int64(env.GetTimestamp())), Receipt: receipt, ReceiptWhen: env.GetServerTimestamp()}
+		if contact, err := r.dataStore.GetContactByACI(senderACI); err == nil && contact != nil {
+			msg.SenderNumber = contact.Number
+			msg.SenderName = contact.Name
+		}
+		return msg, nil
+	}
 	// Only handle known envelope types.
 	switch envType {
 	case proto.Envelope_CIPHERTEXT, proto.Envelope_PREKEY_BUNDLE, proto.Envelope_UNIDENTIFIED_SENDER, proto.Envelope_PLAINTEXT_CONTENT:
@@ -194,19 +269,30 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 		return nil, fmt.Errorf("empty envelope content")
 	}
 
-	senderACI := env.GetSourceServiceId()
 	senderDevice := env.GetSourceDevice()
 
 	// Handle PLAINTEXT_CONTENT (retry receipts).
 	if envType == proto.Envelope_PLAINTEXT_CONTENT {
+		if strings.HasPrefix(destServiceID, "PNI:") {
+			return nil, nil
+		}
 		return r.handlePlaintextContent(ctx, content, senderACI, senderDevice)
 	}
 
+	localID := r.localACI
+	if strings.HasPrefix(destServiceID, "PNI:") {
+		localID = destServiceID
+	}
+	local, err := libsignal.NewAddress(localID, uint32(r.localDeviceID))
+	if err != nil {
+		return nil, fmt.Errorf("local address: %w", err)
+	}
+	defer local.Destroy()
 	var plaintext []byte
 
 	switch envType {
 	case proto.Envelope_UNIDENTIFIED_SENDER:
-		pt, aci, dev, msg, err := r.decryptSealedSender(ctx, content, &env, identityStore)
+		pt, aci, dev, msg, err := r.decryptSealedSender(ctx, content, &env, local, identityStore)
 		if err != nil {
 			return nil, err
 		}
@@ -216,7 +302,7 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 		plaintext, senderACI, senderDevice = pt, aci, dev
 
 	case proto.Envelope_PREKEY_BUNDLE, proto.Envelope_CIPHERTEXT:
-		pt, err := r.decryptCiphertextOrPreKey(envType, content, senderACI, senderDevice, identityStore)
+		pt, err := r.decryptCiphertextOrPreKey(envType, content, senderACI, senderDevice, local, identityStore)
 		if err != nil {
 			return nil, err
 		}
@@ -262,19 +348,27 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 		}
 	}
 
-	// Log DataMessage details for debugging.
-	if dm := contentProto.GetDataMessage(); dm != nil {
-		bodyPreview := dm.GetBody()
-		if len(bodyPreview) > 30 {
-			bodyPreview = bodyPreview[:30] + "..."
+	if senderACI != r.localACI {
+		if blocked, err := r.blocked(senderACI, &contentProto); blocked || err != nil {
+			return nil, err
 		}
-		logf(r.logger, "RECV DataMessage: timestamp=%d body=%q hasProfileKey=%v hasGroupContext=%v hasQuote=%v hasExpireTimer=%v",
-			dm.GetTimestamp(), bodyPreview, len(dm.ProfileKey) > 0,
-			dm.GetGroupV2() != nil, dm.GetQuote() != nil, dm.ExpireTimer != nil)
 	}
-
-	// Extract text body from DataMessage (direct or group message).
-	if dm := contentProto.GetDataMessage(); dm != nil && dm.Body != nil {
+	r.recordDelivery(senderACI, senderDevice, contentProto.ReceiptMessage)
+	if contentProto.TypingMessage != nil || contentProto.ReceiptMessage != nil || contentProto.StoryMessage != nil {
+		msg := &Message{Sender: senderACI, Device: senderDevice, Timestamp: time.UnixMilli(int64(env.GetTimestamp())), Typing: contentProto.TypingMessage, Receipt: contentProto.ReceiptMessage, Story: contentProto.StoryMessage}
+		if group := msg.Story.GetGroup(); group != nil {
+			r.populateGroupInfo(msg, group.MasterKey, int(group.GetRevision()))
+		}
+		if contact, err := r.dataStore.GetContactByACI(senderACI); err == nil && contact != nil {
+			msg.SenderNumber = contact.Number
+			msg.SenderName = contact.Name
+		}
+		return msg, nil
+	}
+	if dm := dataMessage(&contentProto); dm != nil {
+		if err := r.updateTimer(senderACI, dm); err != nil {
+			return nil, err
+		}
 		// Store sender's profile key if provided (needed for sealed sender replies).
 		if len(dm.ProfileKey) == 32 {
 			if err := r.saveContactProfileKey(senderACI, dm.ProfileKey); err != nil {
@@ -286,7 +380,7 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 			Sender:    senderACI,
 			Device:    senderDevice,
 			Timestamp: time.UnixMilli(int64(env.GetTimestamp())),
-			Body:      dm.GetBody(),
+			Body:      dm.GetBody(), Data: dm, EditTarget: contentProto.GetEditMessage().GetTargetSentTimestamp(),
 		}
 
 		// Handle group context if present
@@ -300,19 +394,55 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 
 	// Handle SyncMessage subtypes.
 	if sm := contentProto.GetSyncMessage(); sm != nil {
+		if senderACI == "" || senderACI != r.localACI {
+			return nil, fmt.Errorf("sync message from a different account")
+		}
+		if verified := sm.GetVerified(); verified != nil {
+			if senderDevice == 0 || int(senderDevice) == r.localDeviceID {
+				return nil, fmt.Errorf("invalid verification sync device")
+			}
+			return nil, r.applyVerification(verified)
+		}
+		if req := sm.GetRequest(); req != nil && r.replyToSync != nil {
+			return nil, r.replyToSync(ctx, senderACI, senderDevice, req.GetType())
+		}
+		if change := sm.GetPniChangeNumber(); change != nil {
+			if senderDevice != 1 || r.localDeviceID == 1 || r.applyNumberChange == nil {
+				return nil, fmt.Errorf("unauthorized number change")
+			}
+			pni := serviceID(env.GetUpdatedPniBinary(), env.GetUpdatedPni())
+			return nil, r.applyNumberChange(change, pni)
+		}
+		if sm.Sent != nil && sm.Sent.Timestamp == nil {
+			return nil, fmt.Errorf("sync message missing sent timestamp")
+		}
 		logf(r.logger, "SyncMessage: sent=%v contacts=%v request=%v read=%v keys=%v",
 			sm.Sent != nil, sm.Contacts != nil, sm.Request != nil, sm.Read != nil, sm.Keys != nil)
 
 		// SyncMessage.Sent: message sent by our other device.
 		if sent := sm.GetSent(); sent != nil {
-			if dm := sent.GetMessage(); dm != nil && dm.Body != nil {
-				recipient := sent.GetDestinationServiceId()
+			if story := sent.GetStoryMessage(); story != nil {
+				msg := &Message{Sender: senderACI, Device: senderDevice, Timestamp: time.UnixMilli(int64(sent.GetTimestamp())), Story: story, IsSync: true, SyncTo: serviceID(sent.DestinationServiceIdBinary, sent.GetDestinationServiceId())}
+				if group := story.GetGroup(); group != nil {
+					r.populateGroupInfo(msg, group.MasterKey, int(group.GetRevision()))
+				}
+				return msg, nil
+			}
+			dm := sent.GetMessage()
+			if sent.EditMessage != nil {
+				dm = sent.EditMessage.DataMessage
+			}
+			if dm != nil {
+				recipient := serviceID(sent.DestinationServiceIdBinary, sent.GetDestinationServiceId())
+				if err := r.updateTimer(recipient, dm); err != nil {
+					return nil, err
+				}
 				msg := &Message{
 					Sender:    senderACI,
 					Device:    senderDevice,
 					Timestamp: time.UnixMilli(int64(sent.GetTimestamp())),
 					Body:      dm.GetBody(),
-					SyncTo:    recipient,
+					SyncTo:    recipient, Data: dm, IsSync: true, EditTarget: sent.GetEditMessage().GetTargetSentTimestamp(),
 				}
 
 				// Handle group context if present
@@ -325,12 +455,58 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 			}
 		}
 
+		for _, op := range sm.StickerPackOperation {
+			if op.Type == nil || len(op.PackId) != 16 || len(op.PackKey) != 32 {
+				continue
+			}
+			switch op.GetType() {
+			case proto.SyncMessage_StickerPackOperation_INSTALL, proto.SyncMessage_StickerPackOperation_REMOVE:
+				if err := r.dataStore.SaveStickerPack(store.StickerPack{ID: op.PackId, Key: op.PackKey, Installed: op.GetType() == proto.SyncMessage_StickerPackOperation_INSTALL}); err != nil {
+					return nil, err
+				}
+			}
+		}
+		syncEvent := func() *Message {
+			return &Message{Sender: senderACI, Device: senderDevice, Timestamp: time.UnixMilli(int64(env.GetTimestamp())), IsSync: true}
+		}
+		if len(sm.Read) > 0 {
+			msg := syncEvent()
+			msg.SyncRead = sm.Read
+			return msg, nil
+		}
+		if cfg := sm.GetConfiguration(); cfg != nil {
+			return nil, r.dataStore.UpdateConfiguration(store.Configuration{ReadReceipts: cfg.ReadReceipts, TypingIndicators: cfg.TypingIndicators, UnidentifiedDeliveryIndicators: cfg.UnidentifiedDeliveryIndicators, LinkPreviews: cfg.LinkPreviews})
+		}
+		if blocked := sm.GetBlocked(); blocked != nil {
+			msg := syncEvent()
+			msg.SyncBlocked = parseBlockList(blocked)
+			return msg, r.dataStore.SaveBlockList(msg.SyncBlocked)
+		}
+		if r.localDeviceID == 1 {
+			return nil, nil
+		}
+		if keys := sm.GetKeys(); keys != nil && senderDevice == 1 {
+			master := keys.Master
+			if pool := keys.GetAccountEntropyPool(); pool != "" {
+				var err error
+				master, err = libsignal.StorageMasterKey(pool)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if len(master) > 0 {
+				return nil, r.dataStore.SetSyncKeys(master, keys.GetAccountEntropyPool(), keys.MediaRootBackupKey)
+			}
+		}
 		// SyncMessage.Contacts: contact sync from primary device.
 		if contacts := sm.GetContacts(); contacts != nil {
 			if err := r.handleContactSync(ctx, contacts); err != nil {
 				logf(r.logger, "contact sync error: %v", err)
+				return nil, nil
 			}
-			return nil, nil
+			msg := syncEvent()
+			msg.ContactsSync = true
+			return msg, nil
 		}
 	}
 
@@ -338,6 +514,9 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 	// Signal-Android sends retry receipts this way (encrypted, inside Content).
 	if demBytes := contentProto.GetDecryptionErrorMessage(); len(demBytes) > 0 {
 		logf(r.logger, "received DecryptionErrorMessage in Content from=%s device=%d", senderACI, senderDevice)
+		if strings.HasPrefix(destServiceID, "PNI:") {
+			return nil, nil
+		}
 		return r.handleDecryptionErrorBytes(ctx, demBytes, senderACI, senderDevice)
 	}
 
@@ -348,7 +527,7 @@ func (r *Receiver) handleEnvelope(ctx context.Context, data []byte) (*Message, e
 // decryptSealedSender decrypts a sealed sender (UNIDENTIFIED_SENDER) envelope.
 // Returns decrypted plaintext, sender ACI, sender device, and optionally a Message
 // if the inner content was plaintext (retry receipt) handled inline.
-func (r *Receiver) decryptSealedSender(ctx context.Context, content []byte, env *proto.Envelope, identityStore libsignal.IdentityKeyStore) ([]byte, string, uint32, *Message, error) {
+func (r *Receiver) decryptSealedSender(ctx context.Context, content []byte, env *proto.Envelope, local *libsignal.Address, identityStore libsignal.IdentityKeyStore) ([]byte, string, uint32, *Message, error) {
 	logf(r.logger, "decrypting sealed sender message (version byte=0x%02x, len=%d)", content[0], len(content))
 
 	// Log identity key fingerprint for debugging sealed sender decryption failures.
@@ -376,7 +555,7 @@ func (r *Receiver) decryptSealedSender(ctx context.Context, content []byte, env 
 	}
 	defer cert.Destroy()
 
-	trustRoots, err := loadTrustRoots()
+	trustRoots, err := loadTrustRoots(r.staging)
 	if err != nil {
 		return nil, "", 0, nil, fmt.Errorf("load trust roots: %w", err)
 	}
@@ -430,7 +609,7 @@ func (r *Receiver) decryptSealedSender(ctx context.Context, content []byte, env 
 			return nil, "", 0, nil, fmt.Errorf("sealed sender deserialize pre-key: %w", err)
 		}
 		defer preKeyMsg.Destroy()
-		plaintext, err = libsignal.DecryptPreKeyMessage(preKeyMsg, addr, st, identityStore, st, st, st)
+		plaintext, err = libsignal.DecryptPreKeyMessage(preKeyMsg, addr, local, st, identityStore, st, st, st)
 		if err != nil {
 			r.sendRetryReceiptAsync(ctx, senderACI, senderDevice, innerContent, msgType, env.GetTimestamp())
 			return nil, "", 0, nil, fmt.Errorf("sealed sender decrypt pre-key: %w", err)
@@ -444,7 +623,7 @@ func (r *Receiver) decryptSealedSender(ctx context.Context, content []byte, env 
 			return nil, "", 0, nil, fmt.Errorf("sealed sender deserialize whisper: %w", err)
 		}
 		defer sigMsg.Destroy()
-		plaintext, err = libsignal.DecryptMessage(sigMsg, addr, st, identityStore)
+		plaintext, err = libsignal.DecryptMessage(sigMsg, addr, local, st, identityStore)
 		if err != nil {
 			r.sendRetryReceiptAsync(ctx, senderACI, senderDevice, innerContent, msgType, env.GetTimestamp())
 			return nil, "", 0, nil, fmt.Errorf("sealed sender decrypt whisper: %w", err)
@@ -460,6 +639,9 @@ func (r *Receiver) decryptSealedSender(ctx context.Context, content []byte, env 
 
 	case libsignal.CiphertextMessageTypePlaintext:
 		logf(r.logger, "sealed sender: processing plaintext message (retry receipt)")
+		if strings.HasPrefix(serviceID(env.DestinationServiceIdBinary, env.GetDestinationServiceId()), "PNI:") {
+			return nil, "", 0, nil, nil
+		}
 		msg, err := r.handlePlaintextContent(ctx, innerContent, senderACI, senderDevice)
 		return nil, "", 0, msg, err
 
@@ -471,7 +653,7 @@ func (r *Receiver) decryptSealedSender(ctx context.Context, content []byte, env 
 }
 
 // decryptCiphertextOrPreKey decrypts a PREKEY_BUNDLE or CIPHERTEXT envelope.
-func (r *Receiver) decryptCiphertextOrPreKey(envType proto.Envelope_Type, content []byte, senderACI string, senderDevice uint32, identityStore libsignal.IdentityKeyStore) ([]byte, error) {
+func (r *Receiver) decryptCiphertextOrPreKey(envType proto.Envelope_Type, content []byte, senderACI string, senderDevice uint32, local *libsignal.Address, identityStore libsignal.IdentityKeyStore) ([]byte, error) {
 	addr, err := libsignal.NewAddress(senderACI, senderDevice)
 	if err != nil {
 		return nil, fmt.Errorf("create address: %w", err)
@@ -499,7 +681,7 @@ func (r *Receiver) decryptCiphertextOrPreKey(envType proto.Envelope_Type, conten
 			logf(r.logger, "pre-key message version=%d", version)
 		}
 
-		return libsignal.DecryptPreKeyMessage(preKeyMsg, addr, st, identityStore, st, st, st)
+		return libsignal.DecryptPreKeyMessage(preKeyMsg, addr, local, st, identityStore, st, st, st)
 
 	case proto.Envelope_CIPHERTEXT:
 		logf(r.logger, "decrypting ciphertext message")
@@ -509,7 +691,7 @@ func (r *Receiver) decryptCiphertextOrPreKey(envType proto.Envelope_Type, conten
 		}
 		defer sigMsg.Destroy()
 
-		return libsignal.DecryptMessage(sigMsg, addr, st, identityStore)
+		return libsignal.DecryptMessage(sigMsg, addr, local, st, identityStore)
 
 	default:
 		return nil, fmt.Errorf("unexpected envelope type: %v", envType)
@@ -555,24 +737,39 @@ func (r *Receiver) handleDecryptionErrorBytes(ctx context.Context, demBytes []by
 	return r.processRetryReceipt(ctx, dem, senderACI, senderDevice)
 }
 
-// processRetryReceipt handles a DecryptionErrorMessage: logs it, checks age,
-// and archives session + sends null message if fresh enough.
-func (r *Receiver) processRetryReceipt(ctx context.Context, dem *libsignal.DecryptionErrorMessage, senderACI string, senderDevice uint32) (*Message, error) {
-	ts, _ := dem.Timestamp()
-	devID, _ := dem.DeviceID()
-	logf(r.logger, "received retry receipt from=%s device=%d originalTimestamp=%d originalDevice=%d", senderACI, senderDevice, ts, devID)
-
-	// Ignore old retry receipts (older than 1 minute) to break retry loops.
-	ageMs := uint64(time.Now().UnixMilli()) - ts
-	if ageMs > 60*1000 {
-		logf(r.logger, "ignoring old retry receipt (age=%dms)", ageMs)
-		return nil, nil
+func (r *Receiver) recordDelivery(id string, device uint32, receipt *proto.ReceiptMessage) {
+	if r.delivered == nil || receipt == nil || receipt.GetType() != proto.ReceiptMessage_DELIVERY {
+		return
 	}
+	if err := r.delivered(id, device, receipt.Timestamp); err != nil {
+		logf(r.logger, "clear delivered messages: %v", err)
+	}
+}
 
-	if err := r.handleRetryReceipt(ctx, senderACI, senderDevice); err != nil {
+// A receipt for an earlier session must not invalidate a newer session.
+// Sender-key retries carry no ratchet key and must not reset direct sessions.
+func (r *Receiver) processRetryReceipt(ctx context.Context, dem *libsignal.DecryptionErrorMessage, senderACI string, senderDevice uint32) (*Message, error) {
+	device, err := dem.DeviceID()
+	if err != nil || int(device) != r.localDeviceID || senderACI == "" || senderDevice == 0 || senderDevice > 127 {
+		return nil, err
+	}
+	if blocked, err := r.blocked(senderACI, &proto.Content{}); err != nil || blocked {
+		return nil, err
+	}
+	ts, err := dem.Timestamp()
+	if err != nil || ts == 0 {
+		return nil, err
+	}
+	key, err := dem.RatchetKey()
+	if err != nil {
+		return nil, err
+	}
+	if key != nil {
+		defer key.Destroy()
+	}
+	if err := r.handleRetryReceipt(ctx, senderACI, senderDevice, ts, key); err != nil {
 		logf(r.logger, "handle retry receipt error: %v", err)
 	}
-
 	return nil, nil
 }
 
@@ -599,7 +796,7 @@ func (r *Receiver) handleContactSync(ctx context.Context, contacts *proto.SyncMe
 	logf(r.logger, "downloading contact sync attachment (cdnId=%d cdnKey=%s cdnNumber=%d size=%d)",
 		blob.GetCdnId(), blob.GetCdnKey(), blob.GetCdnNumber(), blob.GetSize())
 
-	data, err := downloadAttachment(ctx, blob, r.tlsConfig)
+	data, err := downloadAttachment(ctx, blob, r.httpTransport)
 	if err != nil {
 		return fmt.Errorf("contact sync: download: %w", err)
 	}
@@ -611,14 +808,20 @@ func (r *Receiver) handleContactSync(ctx context.Context, contacts *proto.SyncMe
 
 	var storeContacts []*store.Contact
 	for _, cd := range parsed {
-		aci := cd.GetAci()
+		aci := serviceID(cd.AciBinary, cd.GetAci())
 		if aci == "" {
 			continue
 		}
+		if r.ignoreAvatars {
+			cd.image = nil
+		}
 		storeContacts = append(storeContacts, &store.Contact{
-			ACI:    aci,
-			Number: cd.GetNumber(),
-			Name:   cd.GetName(),
+			ACI:           aci,
+			Number:        cd.GetNumber(),
+			Avatar:        cd.image,
+			Name:          cd.GetName(),
+			Expiration:    cd.GetExpireTimer(),
+			ExpireVersion: cd.GetExpireTimerVersion(),
 		})
 	}
 
@@ -712,7 +915,7 @@ func (r *Receiver) fetchAndCacheProfileName(ctx context.Context, aci string, pro
 		return ""
 	}
 
-	logf(r.logger, "fetched profile name for %s: %q", aci, name)
+	logf(r.logger, "fetched profile name")
 
 	// Cache the name in contact store
 	contact, _ := r.dataStore.GetContactByACI(aci)
@@ -879,4 +1082,14 @@ func buildWebSocketHeaders(auth BasicAuth) http.Header {
 	h.Set("X-Signal-Agent", "signal-go")
 	h.Set("X-Signal-Receive-Stories", "false")
 	return h
+}
+
+func (r *Receiver) updateTimer(id string, dm *proto.DataMessage) error {
+	if id == "" || dm.GroupV2 != nil || dm.ExpireTimer == nil || dm.ExpireTimerVersion == nil {
+		return nil
+	}
+	if dm.GetExpireTimer() == 0 && dm.GetFlags()&uint32(proto.DataMessage_EXPIRATION_TIMER_UPDATE) == 0 {
+		return nil
+	}
+	return r.dataStore.SaveContactTimer(id, dm.GetExpireTimer(), dm.GetExpireTimerVersion())
 }

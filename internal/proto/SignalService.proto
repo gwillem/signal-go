@@ -199,6 +199,7 @@ message DataMessage {
     repeated BodyRange bodyRanges = 6;
     optional Type type = 7;
     optional bytes authorAciBinary = 8; // 16-byte UUID
+    optional bytes groupId = 9;
   }
 
   message Contact {
@@ -377,7 +378,12 @@ message DataMessage {
   optional PollVote pollVote = 26;
   optional PinMessage pinMessage = 27;
   optional UnpinMessage unpinMessage = 28;
-  // NEXT ID: 29
+  message AdminDelete {
+    optional bytes targetAuthorAciBinary = 1;
+    optional uint64 targetSentTimestamp = 2;
+  }
+  optional AdminDelete adminDelete = 29;
+  // NEXT ID: 30
 }
 
 message NullMessage {
@@ -509,10 +515,29 @@ message SyncMessage {
   }
 
   message Blocked {
-    repeated string numbers = 1;
+    repeated string numbers = 1; // deprecated: this field will be removed in a future release.
     repeated string acis = 3;
-    repeated bytes groupIds = 2;
-    repeated bytes acisBinary = 4; // 16-byte UUID
+    repeated bytes groupIds = 2; // deprecated: this field will be removed in a future release.
+    repeated bytes acisBinary = 4; // deprecated: this field will be removed in a future release.
+
+    message BlockedE164 {
+      optional string e164 = 1;
+      optional uint64 timestamp = 2;
+    }
+
+    message BlockedAci {
+      optional bytes aciBinary = 1; // 16-byte UUID
+      optional uint64 timestamp = 2;
+    }
+
+    message BlockedGroup {
+      optional bytes groupId = 1;
+      optional uint64 timestamp = 2;
+    }
+
+    repeated BlockedE164 blockedE164s = 5;
+    repeated BlockedAci blockedAcis = 6;
+    repeated BlockedGroup blockedGroups = 7;
   }
 
   message Request {

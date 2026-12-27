@@ -3,13 +3,14 @@ package signalservice
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -22,11 +23,8 @@ type Transport struct {
 }
 
 // NewTransport creates a new HTTP transport for the Signal API.
-func NewTransport(baseURL string, tlsConf *tls.Config, logger *log.Logger) *Transport {
-	client := &http.Client{}
-	if tlsConf != nil {
-		client.Transport = &http.Transport{TLSClientConfig: tlsConf}
-	}
+func NewTransport(baseURL string, httpTransport http.RoundTripper, logger *log.Logger) *Transport {
+	client := &http.Client{Transport: httpTransport}
 	return &Transport{
 		baseURL: baseURL,
 		client:  client,
@@ -60,7 +58,7 @@ func (t *Transport) Do(req *http.Request) (*http.Response, error) {
 		}
 
 		if resp.StatusCode != http.StatusTooManyRequests {
-			logf(t.logger, "http %s %s → %d", req.Method, req.URL.Path, resp.StatusCode)
+			logf(t.logger, "http %s %s → %d", req.Method, requestLogPath(req), resp.StatusCode)
 			return resp, nil
 		}
 
@@ -74,14 +72,14 @@ func (t *Transport) Do(req *http.Request) (*http.Response, error) {
 		wait := time.Duration(5<<attempt) * time.Second // 5s, 10s, 20s, 40s
 		if ra := resp.Header.Get("Retry-After"); ra != "" {
 			if secs, err := strconv.Atoi(ra); err == nil && secs > 0 {
-				wait = time.Duration(secs) * time.Second
+				wait = time.Duration(min(secs, int(maxWait/time.Second))) * time.Second
 			}
 		}
 		wait = min(wait, maxWait)
 
 		if attempt == maxRetries {
 			logf(t.logger, "http %s %s → 429 (no retries left, Retry-After: %s)",
-				req.Method, req.URL.Path, resp.Header.Get("Retry-After"))
+				req.Method, requestLogPath(req), resp.Header.Get("Retry-After"))
 			return &http.Response{
 				StatusCode: http.StatusTooManyRequests,
 				Header:     resp.Header,
@@ -91,7 +89,7 @@ func (t *Transport) Do(req *http.Request) (*http.Response, error) {
 		}
 
 		logf(t.logger, "http %s %s → 429, retrying in %v (attempt %d/%d, Retry-After: %s)",
-			req.Method, req.URL.Path, wait, attempt+1, maxRetries,
+			req.Method, requestLogPath(req), wait, attempt+1, maxRetries,
 			resp.Header.Get("Retry-After"))
 
 		select {
@@ -191,7 +189,7 @@ func (t *Transport) doAndRead(req *http.Request) ([]byte, int, error) {
 	if err != nil {
 		return nil, resp.StatusCode, fmt.Errorf("transport: read response: %w", err)
 	}
-	return body, resp.StatusCode, nil
+	return body, resp.StatusCode, serviceResponseError(req.URL.Path, resp.StatusCode, resp.Header, body)
 }
 
 // GetJSON performs a GET request and unmarshals the response into result.
@@ -233,4 +231,59 @@ func (t *Transport) PatchJSON(ctx context.Context, path string, body any, auth *
 		return nil, 0, fmt.Errorf("transport: marshal request: %w", err)
 	}
 	return t.Patch(ctx, path, data, auth)
+}
+
+// Username lookups include private identifiers in the path.
+func requestLogPath(req *http.Request) string {
+	if strings.HasPrefix(req.URL.Path, "/v1/accounts/username_") {
+		return "/v1/accounts/username_*"
+	}
+	return req.URL.Path
+}
+
+// RateLimitError carries optional challenge data for the caller. Keep the
+// token out of Error() because error strings are also written to logs.
+type RateLimitError struct {
+	Status            int
+	Token             string
+	RetryAfterSeconds *int64
+}
+
+func (e *RateLimitError) Error() string { return fmt.Sprintf("rate limited (status %d)", e.Status) }
+
+var ErrCaptchaRejected = errors.New("CAPTCHA rejected")
+var ErrUnregistered = errors.New("recipient is not registered")
+
+func serviceResponseError(path string, status int, headers http.Header, body []byte) error {
+	send := strings.HasPrefix(path, "/v1/messages/")
+	switch status {
+	case http.StatusNotFound:
+		if (send && path != "/v1/messages/multi_recipient") || strings.HasPrefix(path, "/v2/keys/") {
+			return ErrUnregistered
+		}
+	case http.StatusPreconditionRequired:
+		if path == "/v1/challenge" {
+			return ErrCaptchaRejected
+		}
+		if !send {
+			return nil
+		}
+		fallthrough
+	case http.StatusTooManyRequests, http.StatusRequestEntityTooLarge:
+		if status == http.StatusRequestEntityTooLarge && !send {
+			return nil
+		}
+		limit := &RateLimitError{Status: status}
+		if seconds, err := strconv.ParseInt(headers.Get("Retry-After"), 10, 64); err == nil && seconds >= 0 {
+			limit.RetryAfterSeconds = &seconds
+		}
+		if status == http.StatusPreconditionRequired {
+			var challenge struct{ Token string }
+			if json.Unmarshal(body, &challenge) == nil {
+				limit.Token = challenge.Token
+			}
+		}
+		return limit
+	}
+	return nil
 }

@@ -16,7 +16,7 @@ func GenerateKyberKeyPair() (*KyberKeyPair, error) {
 	if err := wrapError(C.signal_kyber_key_pair_generate(&out)); err != nil {
 		return nil, err
 	}
-	return &KyberKeyPair{ptr: out.raw}, nil
+	return trackOwned(&KyberKeyPair{ptr: out.raw}), nil
 }
 
 // PublicKey returns the public key from this Kyber key pair.
@@ -26,13 +26,14 @@ func (kp *KyberKeyPair) PublicKey() (*KyberPublicKey, error) {
 	if err := wrapError(C.signal_kyber_key_pair_get_public_key(&out, cPtr)); err != nil {
 		return nil, err
 	}
-	return &KyberPublicKey{ptr: out.raw}, nil
+	return trackOwned(&KyberPublicKey{ptr: out.raw}), nil
 }
 
 // Destroy frees the underlying C resource.
 func (kp *KyberKeyPair) Destroy() {
 	if kp.ptr != nil {
 		C.signal_kyber_key_pair_destroy(C.SignalMutPointerKyberKeyPair{raw: kp.ptr})
+		releaseOwned(kp)
 		kp.ptr = nil
 	}
 }
@@ -48,7 +49,7 @@ func DeserializeKyberPublicKey(data []byte) (*KyberPublicKey, error) {
 	if err := wrapError(C.signal_kyber_public_key_deserialize(&out, borrowedBuffer(data))); err != nil {
 		return nil, err
 	}
-	return &KyberPublicKey{ptr: out.raw}, nil
+	return trackOwned(&KyberPublicKey{ptr: out.raw}), nil
 }
 
 // Serialize returns the serialized form of the Kyber public key.
@@ -65,6 +66,7 @@ func (k *KyberPublicKey) Serialize() ([]byte, error) {
 func (k *KyberPublicKey) Destroy() {
 	if k.ptr != nil {
 		C.signal_kyber_public_key_destroy(C.SignalMutPointerKyberPublicKey{raw: k.ptr})
+		releaseOwned(k)
 		k.ptr = nil
 	}
 }
@@ -81,7 +83,7 @@ func NewKyberPreKeyRecord(id uint32, timestamp uint64, keyPair *KyberKeyPair, si
 	if err := wrapError(C.signal_kyber_pre_key_record_new(&out, C.uint32_t(id), C.uint64_t(timestamp), kpPtr, borrowedBuffer(signature))); err != nil {
 		return nil, err
 	}
-	return &KyberPreKeyRecord{ptr: out.raw}, nil
+	return trackOwned(&KyberPreKeyRecord{ptr: out.raw}), nil
 }
 
 // DeserializeKyberPreKeyRecord reconstructs from serialized form.
@@ -90,7 +92,7 @@ func DeserializeKyberPreKeyRecord(data []byte) (*KyberPreKeyRecord, error) {
 	if err := wrapError(C.signal_kyber_pre_key_record_deserialize(&out, borrowedBuffer(data))); err != nil {
 		return nil, err
 	}
-	return &KyberPreKeyRecord{ptr: out.raw}, nil
+	return trackOwned(&KyberPreKeyRecord{ptr: out.raw}), nil
 }
 
 // ID returns the Kyber pre-key ID.
@@ -110,7 +112,7 @@ func (r *KyberPreKeyRecord) PublicKey() (*KyberPublicKey, error) {
 	if err := wrapError(C.signal_kyber_pre_key_record_get_public_key(&out, cPtr)); err != nil {
 		return nil, err
 	}
-	return &KyberPublicKey{ptr: out.raw}, nil
+	return trackOwned(&KyberPublicKey{ptr: out.raw}), nil
 }
 
 // Signature returns the signature from this Kyber pre-key record.
@@ -137,6 +139,7 @@ func (r *KyberPreKeyRecord) Serialize() ([]byte, error) {
 func (r *KyberPreKeyRecord) Destroy() {
 	if r.ptr != nil {
 		C.signal_kyber_pre_key_record_destroy(C.SignalMutPointerKyberPreKeyRecord{raw: r.ptr})
+		releaseOwned(r)
 		r.ptr = nil
 	}
 }

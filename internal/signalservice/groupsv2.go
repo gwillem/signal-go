@@ -1,13 +1,14 @@
 package signalservice
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,42 +45,27 @@ func (s *Service) FetchGroupDetails(ctx context.Context, group *store.Group) err
 		return fmt.Errorf("derive group secret params: %w", err)
 	}
 
-	publicParams, err := secretParams.GetPublicParams()
-	if err != nil {
-		return fmt.Errorf("get public params: %w", err)
+	var groupResp proto.GroupResponse
+	if err := s.groupRequest(ctx, secretParams, "GET", "", nil, &groupResp); err != nil {
+		return err
 	}
+	return s.decodeGroup(group, secretParams, &groupResp)
+}
 
-	// Get auth credential for today
-	credential, err := s.getAuthCredentialForToday(ctx)
-	if err != nil {
-		return fmt.Errorf("get auth credential: %w", err)
-	}
-
-	// Create auth presentation
-	serverParams, err := libsignal.GetSignalServerPublicParams()
-	if err != nil {
-		return fmt.Errorf("get server public params: %w", err)
-	}
-	defer serverParams.Close()
-
-	presentation, err := serverParams.CreateAuthCredentialPresentation(secretParams, credential)
-	if err != nil {
-		return fmt.Errorf("create auth presentation: %w", err)
-	}
-
-	// Build authorization header (HTTP Basic Auth)
-	// username = hex(GroupPublicParams)
-	// password = hex(AuthCredentialPresentation)
-	username := hex.EncodeToString(publicParams[:])
-	password := hex.EncodeToString(presentation)
-
-	// Fetch group from API
-	groupResp, err := s.fetchGroup(ctx, username, password)
-	if err != nil {
-		return fmt.Errorf("fetch group: %w", err)
-	}
+func (s *Service) decodeGroup(group *store.Group, secretParams libsignal.GroupSecretParams, groupResp *proto.GroupResponse) error {
 	groupProto := groupResp.Group
-
+	if groupProto == nil {
+		return errors.New("missing group state")
+	}
+	// An incoming message may have advertised an unverified revision.
+	// Prefer the authenticated service state even if its version is lower.
+	group.EndorsementsResponse = nil
+	group.EndorsementsExpiry = time.Time{}
+	group.Description = ""
+	group.Expiration = 0
+	if err := decodeGroupAccess(group, secretParams, groupProto); err != nil {
+		return err
+	}
 	// Capture group send endorsements if present
 	if len(groupResp.GroupSendEndorsementsResponse) > 0 {
 		group.EndorsementsResponse = groupResp.GroupSendEndorsementsResponse
@@ -108,6 +94,26 @@ func (s *Service) FetchGroupDetails(ctx context.Context, group *store.Group) err
 		}
 	}
 
+	group.AvatarURL = groupProto.AvatarUrl
+	group.AdminACIs = nil
+	for _, encrypted := range [][]byte{groupProto.Description, groupProto.DisappearingMessagesTimer} {
+		if len(encrypted) == 0 {
+			continue
+		}
+		plain, e := secretParams.DecryptBlob(encrypted)
+		if e != nil {
+			continue
+		}
+		var blob proto.GroupAttributeBlob
+		if gproto.Unmarshal(plain, &blob) == nil {
+			switch blob.Content.(type) {
+			case *proto.GroupAttributeBlob_DescriptionText:
+				group.Description = blob.GetDescriptionText()
+			case *proto.GroupAttributeBlob_DisappearingMessagesDuration:
+				group.Expiration = blob.GetDisappearingMessagesDuration()
+			}
+		}
+	}
 	// Update revision
 	group.Revision = int(groupProto.Version)
 
@@ -135,6 +141,9 @@ func (s *Service) FetchGroupDetails(ctx context.Context, group *store.Group) err
 		aci := fmt.Sprintf("%x-%x-%x-%x-%x",
 			serviceID[1:5], serviceID[5:7], serviceID[7:9], serviceID[9:11], serviceID[11:17])
 		memberACIs = append(memberACIs, aci)
+		if member.Role == proto.Member_ADMINISTRATOR {
+			group.AdminACIs = append(group.AdminACIs, aci)
+		}
 
 		// Decrypt and save profile key if available
 		if len(member.ProfileKey) == 65 { // PROFILE_KEY_CIPHERTEXT_LEN
@@ -146,12 +155,7 @@ func (s *Service) FetchGroupDetails(ctx context.Context, group *store.Group) err
 				continue
 			}
 
-			// Save profile key to contact (upsert)
-			contact := &store.Contact{
-				ACI:        aci,
-				ProfileKey: profileKey[:],
-			}
-			if err := s.store.SaveContact(contact); err != nil {
+			if err := s.store.SetContactProfileKey(aci, profileKey[:]); err != nil {
 				logf(s.logger, "failed to save profile key for %s: %v", aci[:8], err)
 			} else {
 				logf(s.logger, "saved profile key for group member %s", aci[:8])
@@ -214,7 +218,7 @@ func (s *Service) getAuthCredentialForToday(ctx context.Context) ([]byte, error)
 	}
 
 	// Receive (verify) the credential
-	serverParams, err := libsignal.GetSignalServerPublicParams()
+	serverParams, err := libsignal.NewServerPublicParamsFromBase64(groupServerParams(s.staging()))
 	if err != nil {
 		return nil, fmt.Errorf("get server public params: %w", err)
 	}
@@ -243,52 +247,79 @@ func (s *Service) getAuthCredentialForToday(ctx context.Context) ([]byte, error)
 	return credential, nil
 }
 
-// fetchGroup fetches the encrypted group from the Groups V2 API.
-// Groups V2 API is on storage.signal.org, same as Storage Service.
-// Returns the full GroupResponse including endorsements.
-func (s *Service) fetchGroup(ctx context.Context, username, password string) (*proto.GroupResponse, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", storageServiceURL+"/v2/groups/", nil)
+var ErrGroupForbidden = errors.New("group access forbidden (403)")
+
+func (s *Service) groupRequest(ctx context.Context, secretParams libsignal.GroupSecretParams, method, suffix string, payload, output gproto.Message) error {
+	publicParams, err := secretParams.GetPublicParams()
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("get public params: %w", err)
+	}
+
+	// Get auth credential for today
+	credential, err := s.getAuthCredentialForToday(ctx)
+	if err != nil {
+		return fmt.Errorf("get auth credential: %w", err)
+	}
+
+	// Create auth presentation
+	serverParams, err := libsignal.NewServerPublicParamsFromBase64(groupServerParams(s.staging()))
+	if err != nil {
+		return fmt.Errorf("get server public params: %w", err)
+	}
+	defer serverParams.Close()
+
+	presentation, err := serverParams.CreateAuthCredentialPresentation(secretParams, credential)
+	if err != nil {
+		return fmt.Errorf("create auth presentation: %w", err)
+	}
+
+	// Build authorization header (HTTP Basic Auth)
+	// username = hex(GroupPublicParams)
+	// password = hex(AuthCredentialPresentation)
+	username := hex.EncodeToString(publicParams[:])
+	password := hex.EncodeToString(presentation)
+
+	var data []byte
+	if payload != nil {
+		data, err = gproto.Marshal(payload)
+		if err != nil {
+			return err
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, method, storageServiceURL+"/v2/groups/"+suffix, bytes.NewReader(data))
+	if err != nil {
+		return err
 	}
 	req.SetBasicAuth(username, password)
 	req.Header.Set("Accept", "application/x-protobuf")
-
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/x-protobuf")
+	}
 	resp, err := s.storageHTTPClient().Do(req)
 	if err != nil {
-		return nil, err
+		// Group link passwords in the request URL must stay out of error logs.
+		if suffix != "" {
+			return fmt.Errorf("group %s request failed", method)
+		}
+		return err
 	}
 	defer resp.Body.Close()
-	logf(s.logger, "http GET %s/v2/groups/ → %d", storageServiceURL, resp.StatusCode)
-
 	if resp.StatusCode == http.StatusForbidden {
-		return nil, fmt.Errorf("not a member of this group (403)")
+		return ErrGroupForbidden
 	}
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("status %d: %s", resp.StatusCode, body)
+		return fmt.Errorf("group %s: status %d", method, resp.StatusCode)
 	}
-
-	data, err := io.ReadAll(resp.Body)
+	const limit = 16 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, fmt.Errorf("read response: %w", err)
+		return err
 	}
-
-	// The response is GroupResponse, not just Group
-	var groupResp proto.GroupResponse
-	if err := gproto.Unmarshal(data, &groupResp); err != nil {
-		// Try parsing as plain Group (older API version)
-		var group proto.Group
-		if err2 := gproto.Unmarshal(data, &group); err2 != nil {
-			return nil, fmt.Errorf("unmarshal group response: %w", err)
-		}
-		return &proto.GroupResponse{Group: &group}, nil
+	if len(body) > limit {
+		return errors.New("oversized group response")
 	}
-
-	return &groupResp, nil
+	return gproto.Unmarshal(body, output)
 }
-
-// parseUUID parses a UUID string into 16 bytes.
 
 // FetchAllGroupDetails fetches details for all groups that don't have names yet.
 // Groups returning 403 (not a member) are removed from the local store.
@@ -307,7 +338,7 @@ func (s *Service) FetchAllGroupDetails(ctx context.Context) (int, error) {
 
 		if err := s.FetchGroupDetails(ctx, g); err != nil {
 			// Remove groups we're no longer a member of
-			if strings.Contains(err.Error(), "403") {
+			if errors.Is(err, ErrGroupForbidden) {
 				logf(s.logger, "removing group %s: no longer a member", g.GroupID[:8])
 				if delErr := s.store.DeleteGroup(g.GroupID); delErr != nil {
 					logf(s.logger, "failed to delete group %s: %v", g.GroupID[:8], delErr)

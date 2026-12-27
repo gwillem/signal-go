@@ -2,7 +2,6 @@ package libsignal
 
 /*
 #include "libsignal-ffi.h"
-#include "bridge.h"
 */
 import "C"
 import (
@@ -43,12 +42,12 @@ func ProfileKeyGetVersion(profileKey []byte, aci string) (string, error) {
 		pkArray[i] = C.uchar(profileKey[i])
 	}
 
-	var versionOut [ProfileKeyVersionLen]C.uint8_t
+	var versionOut C.SignalType_FixedArray64_uint8_t
 
 	err = wrapError(C.signal_profile_key_get_profile_key_version(
 		&versionOut,
 		&pkArray,
-		C.as_service_id(unsafe.Pointer(&serviceID[0])),
+		(*[17]C.uint8_t)(unsafe.Pointer(&serviceID[0])),
 	))
 	if err != nil {
 		return "", fmt.Errorf("get profile key version: %w", err)
@@ -85,12 +84,12 @@ func ProfileKeyGetCommitment(profileKey []byte, aci string) ([]byte, error) {
 		pkArray[i] = C.uchar(profileKey[i])
 	}
 
-	var commitmentOut [ProfileKeyCommitmentLen]C.uchar
+	var commitmentOut C.SignalType_FixedArray97_uint8_t
 
 	err = wrapError(C.signal_profile_key_get_commitment(
 		&commitmentOut,
 		&pkArray,
-		C.as_service_id(unsafe.Pointer(&serviceID[0])),
+		(*[17]C.uint8_t)(unsafe.Pointer(&serviceID[0])),
 	))
 	if err != nil {
 		return nil, fmt.Errorf("get profile key commitment: %w", err)

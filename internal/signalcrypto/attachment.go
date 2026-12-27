@@ -3,9 +3,13 @@ package signalcrypto
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
+	"math"
+	"net/url"
 
 	"github.com/gwillem/signal-go/internal/proto"
 )
@@ -88,10 +92,62 @@ func AttachmentURL(ptr *proto.AttachmentPointer) (string, error) {
 
 	switch {
 	case ptr.GetCdnKey() != "":
-		return fmt.Sprintf("%s/attachments/%s", base, ptr.GetCdnKey()), nil
+		return fmt.Sprintf("%s/attachments/%s", base, url.PathEscape(ptr.GetCdnKey())), nil
 	case ptr.GetCdnId() != 0:
 		return fmt.Sprintf("%s/attachments/%d", base, ptr.GetCdnId()), nil
 	default:
 		return "", fmt.Errorf("attachment: no CDN ID or key")
 	}
+}
+
+// EncryptAttachment applies Signal's size buckets before CBC padding. The
+// attachment pointer carries the unpadded size and the digest of the wire data.
+func EncryptAttachment(data []byte) (wire, key, digest []byte, err error) {
+	size := len(data)
+	padded := max(541, int(math.Pow(1.05, math.Ceil(math.Log(float64(max(1, size)))/math.Log(1.05)))), size)
+	key = make([]byte, 64)
+	rand.Read(key)
+	wire, err = encryptAttachment(data, key, padded)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	sum := sha256.Sum256(wire)
+	return wire, key, sum[:], nil
+}
+
+// StickerKey derives the shared key used for the manifest and each sticker.
+func StickerKey(packKey []byte) ([]byte, error) {
+	if len(packKey) != 32 {
+		return nil, fmt.Errorf("sticker pack key must be 32 bytes")
+	}
+	return hkdf.Key(sha256.New, packKey, nil, "Sticker Pack", 64)
+}
+
+// Stickers have no unpadded size field and must omit attachment size buckets.
+func EncryptSticker(data, packKey []byte) ([]byte, error) {
+	key, err := StickerKey(packKey)
+	if err != nil {
+		return nil, err
+	}
+	return encryptAttachment(data, key, len(data))
+}
+
+func encryptAttachment(data, key []byte, padded int) ([]byte, error) {
+	pad := aes.BlockSize - padded%aes.BlockSize
+	block, err := aes.NewCipher(key[:32])
+	if err != nil {
+		return nil, err
+	}
+	wire := make([]byte, aes.BlockSize+padded+pad, aes.BlockSize+padded+pad+sha256.Size)
+	iv, body := wire[:aes.BlockSize], wire[aes.BlockSize:]
+	rand.Read(iv)
+	copy(body, data)
+	for i := padded; i < len(body); i++ {
+		body[i] = byte(pad)
+	}
+	cipher.NewCBCEncrypter(block, iv).CryptBlocks(body, body)
+	mac := hmac.New(sha256.New, key[32:])
+	mac.Write(wire)
+	wire = mac.Sum(wire)
+	return wire, nil
 }

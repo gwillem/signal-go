@@ -3,18 +3,24 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-
-	_ "modernc.org/sqlite"
+	"sync"
 
 	"github.com/gwillem/signal-go/internal/libsignal"
+	_ "modernc.org/sqlite"
 )
 
 // Store wraps a SQLite database and implements all libsignal store interfaces
 // plus account credential management.
 type Store struct {
+	pniMu            sync.RWMutex
+	trustPolicy      string
+	identityMu       sync.Mutex
+	logger           *log.Logger
 	db               *sql.DB
 	identityKeyBytes []byte // cached serialized ACI identity key from account table
 	registrationID   uint32 // cached ACI registration ID from account table
@@ -34,6 +40,30 @@ var (
 )
 
 const schema = `
+CREATE TABLE IF NOT EXISTS send_log (
+ recipient TEXT NOT NULL, device INTEGER NOT NULL, sent INTEGER NOT NULL,
+ content BLOB NOT NULL, urgent INTEGER NOT NULL,
+ PRIMARY KEY (recipient,device,sent)
+);
+CREATE INDEX IF NOT EXISTS send_log_expiry ON send_log(sent);
+CREATE TABLE IF NOT EXISTS group_send_payload (
+ distribution TEXT NOT NULL, sent INTEGER NOT NULL, content BLOB NOT NULL, urgent INTEGER NOT NULL,
+ PRIMARY KEY (distribution,sent)
+);
+CREATE TABLE IF NOT EXISTS group_send_device (
+ recipient TEXT NOT NULL, device INTEGER NOT NULL, sent INTEGER NOT NULL, distribution TEXT NOT NULL,
+ PRIMARY KEY (recipient,device,sent,distribution)
+);
+CREATE INDEX IF NOT EXISTS group_send_expiry ON group_send_device(sent,distribution);
+CREATE TRIGGER IF NOT EXISTS remove_delivered_group_payload AFTER DELETE ON group_send_device
+ WHEN NOT EXISTS (SELECT 1 FROM group_send_device WHERE sent=OLD.sent AND distribution=OLD.distribution)
+ BEGIN DELETE FROM group_send_payload WHERE sent=OLD.sent AND distribution=OLD.distribution; END;
+CREATE TABLE IF NOT EXISTS sticker_pack (
+ id BLOB PRIMARY KEY,
+ pack_key BLOB NOT NULL,
+ manifest BLOB,
+ installed INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS account (
 	key TEXT PRIMARY KEY,
 	value BLOB
@@ -48,6 +78,12 @@ CREATE TABLE IF NOT EXISTS identity (
 	address TEXT PRIMARY KEY,
 	public_key BLOB NOT NULL
 );
+CREATE TRIGGER IF NOT EXISTS forget_sent_on_key_change BEFORE INSERT ON identity
+ WHEN EXISTS (SELECT 1 FROM identity WHERE address=NEW.address AND public_key<>NEW.public_key)
+ BEGIN DELETE FROM send_log WHERE recipient=NEW.address; END;
+CREATE TRIGGER IF NOT EXISTS forget_group_sent_on_key_change BEFORE INSERT ON identity
+ WHEN EXISTS (SELECT 1 FROM identity WHERE address=NEW.address AND public_key<>NEW.public_key)
+ BEGIN DELETE FROM group_send_device WHERE recipient=NEW.address; END;
 CREATE TABLE IF NOT EXISTS pre_key (
 	id INTEGER PRIMARY KEY,
 	record BLOB NOT NULL
@@ -110,7 +146,19 @@ func Open(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("store: create dir: %w", err)
 	}
 
-	db, err := sql.Open("sqlite", dbPath)
+	abs, err := filepath.Abs(dbPath)
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(abs, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := file.Close(); err != nil {
+		return nil, err
+	}
+	uri := url.URL{Scheme: "file", Path: abs, RawQuery: "_pragma=busy_timeout(5000)"}
+	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, fmt.Errorf("store: open db: %w", err)
 	}
@@ -119,13 +167,6 @@ func Open(dbPath string) (*Store, error) {
 	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store: set WAL mode: %w", err)
-	}
-
-	// Set busy timeout so concurrent writers retry instead of failing immediately.
-	// CGO callbacks from libsignal may fire concurrently during message decryption.
-	if _, err := db.Exec("PRAGMA busy_timeout=5000"); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("store: set busy timeout: %w", err)
 	}
 
 	if _, err := db.Exec(schema); err != nil {
@@ -139,11 +180,29 @@ func Open(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("store: run migrations: %w", err)
 	}
 
+	if err := pruneSendLog(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &Store{db: db}, nil
 }
 
 // runMigrations applies any necessary schema changes.
 func runMigrations(db *sql.DB) error {
+	// Existing identities were accepted locally under trust-on-first-use.
+	for _, column := range []string{"trust INTEGER NOT NULL DEFAULT 1", "added INTEGER NOT NULL DEFAULT 0"} {
+		if _, err := db.Exec("ALTER TABLE identity ADD COLUMN " + column); err != nil && !isColumnExistsError(err) {
+			return fmt.Errorf("identity migration: %w", err)
+		}
+	}
+	for _, column := range []string{"family_name TEXT NOT NULL DEFAULT ''", "nick_given TEXT NOT NULL DEFAULT ''", "nick_family TEXT NOT NULL DEFAULT ''", "note TEXT NOT NULL DEFAULT ''", "hidden INTEGER NOT NULL DEFAULT 0", "expire_timer INTEGER NOT NULL DEFAULT 0", "expire_version INTEGER NOT NULL DEFAULT 0"} {
+		if _, err := db.Exec("ALTER TABLE contact ADD COLUMN " + column); err != nil && !isColumnExistsError(err) {
+			return fmt.Errorf("contact migration: %w", err)
+		}
+	}
+	if _, err := db.Exec("ALTER TABLE contact ADD COLUMN avatar BLOB"); err != nil && !isColumnExistsError(err) {
+		return fmt.Errorf("contact avatar migration: %w", err)
+	}
 	// Migration: Add profile_key column to contact table if it doesn't exist
 	_, err := db.Exec("ALTER TABLE contact ADD COLUMN profile_key BLOB")
 	if err != nil && !isColumnExistsError(err) {
@@ -214,6 +273,8 @@ func (s *Store) SetIdentity(keyPair *libsignal.PrivateKey, registrationID uint32
 // SetPNIIdentity sets the local PNI identity key pair and registration ID.
 // The key is serialized to bytes for storage; the caller retains ownership of keyPair.
 func (s *Store) SetPNIIdentity(keyPair *libsignal.PrivateKey, registrationID uint32) error {
+	s.pniMu.Lock()
+	defer s.pniMu.Unlock()
 	data, err := keyPair.Serialize()
 	if err != nil {
 		return fmt.Errorf("store: serialize PNI identity key: %w", err)
@@ -222,3 +283,6 @@ func (s *Store) SetPNIIdentity(keyPair *libsignal.PrivateKey, registrationID uin
 	s.pniRegID = registrationID
 	return nil
 }
+
+func (s *Store) SetLogger(l *log.Logger)     { s.logger = l }
+func (s *Store) CallbackLogger() *log.Logger { return s.logger }

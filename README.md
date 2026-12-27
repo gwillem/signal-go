@@ -2,23 +2,50 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/gwillem/signal-go.svg)](https://pkg.go.dev/github.com/gwillem/signal-go)
 
-Go library for [Signal](https://signal.org) messenger with CGO bindings for the official [libsignal](https://github.com/signalapp/libsignal).
+A Go library and native `signal-cli` executable using the official
+[libsignal](https://github.com/signalapp/libsignal) through CGO. No Java
+runtime is required. The executable targets signal-cli 0.14.11. See the
+[compatibility report](docs/compatibility.md) before switching an existing
+script. All documented command names are available. Some output formats and service behaviors still differ.
 
-| Feature                                         | Status             |
-| ----------------------------------------------- | ------------------ |
-| Device linking (secondary device via QR)        | :white_check_mark: |
-| Device registration (primary via SMS/voice)     | :white_check_mark: |
-| Sending & receiving 1:1 messages                | :white_check_mark: |
-| Group messaging (sender keys, sealed sender v2) | :white_check_mark: |
-| Sealed sender                                   | :white_check_mark: |
-| Phone number lookup (CDSI)                      | :white_check_mark: |
-| Contact & group sync                            | :white_check_mark: |
-| Profile management                              | :white_check_mark: |
-| Attachments                                     |                    |
-| Typing indicators & read receipts               |                    |
-| Message editing & deletion                      |                    |
-| Voice/video calls                               |                    |
-| Stories                                         |                    |
+The CLI uses a separate store. Re-link your account before switching.
+To opt out of temporary storage of undelivered direct and group messages, pass
+`--disable-send-log` before the command.
+
+## Build and link
+
+Use Go 1.27.4 or 1.27.5. Install the [build dependencies](docs/building.md)
+for Linux amd64, Linux arm64 or macOS arm64. Build from the pinned source
+while the libsignal-bin release is local.
+
+```sh
+git submodule update --init build/libsignal
+make deps
+make test
+make signal-cli
+./signal-cli link -n "Go desktop"
+./signal-cli -o json listAccounts
+```
+
+**Link again as a secondary device.** Go uses a separate SQLite store in
+`$XDG_DATA_HOME/signal-go` (default `~/.local/share/signal-go`). Pass
+`-d DIR` before the command to select another Go directory. Keep the
+Java data directory separate. The Go databases contain private keys and
+downloaded attachments are stored decrypted. Restrict access to the directory.
+
+```sh
+./signal-cli -a "$ACCOUNT" send "$RECIPIENT" -m 'Hello'
+./signal-cli -a "$ACCOUNT" -o json receive -t 10
+./signal-cli -a "$ACCOUNT" jsonRpc --receive-mode manual
+./signal-cli daemon --socket "$XDG_RUNTIME_DIR/signal-go.sock"
+```
+
+The daemon also accepts `--tcp` and `--http` with optional host and port.
+These endpoints can control your accounts without authentication. Use a
+private Unix socket or restrict network access to trusted clients.
+
+See the [work log](docs/work-log.md) and
+[libsignal upgrade instructions](docs/update-libsignal.md).
 
 ## Example
 
@@ -36,6 +63,7 @@ import (
 func main() {
 	ctx := context.Background()
 	client := signal.NewClient()
+	defer client.Close()
 
 	// 1. Link as secondary device (scan QR code with your phone)
 	err := client.Link(ctx, func(uri string) {
@@ -63,16 +91,6 @@ func main() {
 	}
 }
 ```
-
-## Quick start
-
-```bash
-make deps-download              # downloads pre-compiled libsignal binaries (~200MB)
-go run ./cmd/sgnl link          # link as secondary device (scan QR with phone)
-go run ./cmd/sgnl receive       # start receiving messages
-```
-
-See [docs/building.md](docs/building.md) for building libsignal from source and cross-compilation.
 
 ## Notes
 

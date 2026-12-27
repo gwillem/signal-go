@@ -2,8 +2,8 @@ package signalservice
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
+	"net/http"
 
 	"github.com/gwillem/signal-go/internal/libsignal"
 	"github.com/gwillem/signal-go/internal/proto"
@@ -27,7 +27,7 @@ type provisionCallbacks interface {
 // RunProvisioning connects to the provisioning WebSocket, receives the
 // provisioning address (UUID), builds a link URI, waits for the encrypted
 // provision envelope from the primary device, and decrypts it.
-func RunProvisioning(ctx context.Context, wsURL string, cb provisionCallbacks, tlsConf *tls.Config) (*provisionResult, error) {
+func RunProvisioning(ctx context.Context, wsURL string, cb provisionCallbacks, httpTransport http.RoundTripper) (*provisionResult, error) {
 	// Generate ephemeral key pair for provisioning.
 	privKey, err := libsignal.GeneratePrivateKey()
 	if err != nil {
@@ -46,7 +46,7 @@ func RunProvisioning(ctx context.Context, wsURL string, cb provisionCallbacks, t
 		return nil, fmt.Errorf("provisioning: serialize public key: %w", err)
 	}
 
-	conn, err := signalws.Dial(ctx, wsURL, tlsConf)
+	conn, err := signalws.Dial(ctx, wsURL, httpTransport)
 	if err != nil {
 		return nil, fmt.Errorf("provisioning: %w", err)
 	}

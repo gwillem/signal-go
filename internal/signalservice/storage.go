@@ -177,6 +177,26 @@ func (s *Service) getStorageManifest(ctx context.Context, auth *storageAuthRespo
 
 // readGroupRecords fetches and decrypts GroupV2 records from storage.
 func (s *Service) readGroupRecords(ctx context.Context, auth *storageAuthResponse, storageKey signalcrypto.StorageKey, recordIkm signalcrypto.RecordIkm, recordIDs [][]byte) ([]*store.Group, error) {
+	items, err := s.readStorageItems(ctx, auth, recordIDs)
+	if err != nil {
+		return nil, err
+	}
+	var groups []*store.Group
+	for _, item := range items {
+		g, err := s.decryptGroupRecord(storageKey, recordIkm, item)
+		if err != nil {
+			logf(s.logger, "failed to decrypt group record: %v", err)
+			continue
+		}
+		if g != nil {
+			groups = append(groups, g)
+		}
+	}
+
+	return groups, nil
+}
+
+func (s *Service) readStorageItems(ctx context.Context, auth *storageAuthResponse, recordIDs [][]byte) ([]*proto.StorageItem, error) {
 	// Build read operation
 	readOp := &proto.ReadOperation{
 		ReadKey: recordIDs,
@@ -215,23 +235,9 @@ func (s *Service) readGroupRecords(ctx context.Context, auth *storageAuthRespons
 		return nil, fmt.Errorf("unmarshal storage items: %w", err)
 	}
 
-	var groups []*store.Group
-	for _, item := range items.Items {
-		g, err := s.decryptGroupRecord(storageKey, recordIkm, item)
-		if err != nil {
-			logf(s.logger, "failed to decrypt group record: %v", err)
-			continue
-		}
-		if g != nil {
-			groups = append(groups, g)
-		}
-	}
-
-	return groups, nil
+	return items.Items, nil
 }
-
-// decryptGroupRecord decrypts a single storage item and extracts the GroupV2Record.
-func (s *Service) decryptGroupRecord(storageKey signalcrypto.StorageKey, recordIkm signalcrypto.RecordIkm, item *proto.StorageItem) (*store.Group, error) {
+func decryptStorageRecord(storageKey signalcrypto.StorageKey, recordIkm signalcrypto.RecordIkm, item *proto.StorageItem) (*proto.StorageRecord, error) {
 	// Derive item key - use recordIkm if present (new method), otherwise fallback to storageKey (legacy)
 	var itemKey signalcrypto.StorageItemKey
 	if len(recordIkm) > 0 {
@@ -256,6 +262,15 @@ func (s *Service) decryptGroupRecord(storageKey signalcrypto.StorageKey, recordI
 		return nil, fmt.Errorf("unmarshal storage record: %w", err)
 	}
 
+	return &record, nil
+}
+
+// decryptGroupRecord decrypts a single storage item and extracts the GroupV2Record.
+func (s *Service) decryptGroupRecord(storageKey signalcrypto.StorageKey, recordIkm signalcrypto.RecordIkm, item *proto.StorageItem) (*store.Group, error) {
+	record, err := decryptStorageRecord(storageKey, recordIkm, item)
+	if err != nil {
+		return nil, err
+	}
 	// Check if this is a GroupV2 record
 	gv2 := record.GetGroupV2()
 	if gv2 == nil {
@@ -284,9 +299,5 @@ func (s *Service) decryptGroupRecord(storageKey signalcrypto.StorageKey, recordI
 
 // storageHTTPClient returns an HTTP client configured for the storage service.
 func (s *Service) storageHTTPClient() *http.Client {
-	client := &http.Client{}
-	if s.tlsConfig != nil {
-		client.Transport = &http.Transport{TLSClientConfig: s.tlsConfig}
-	}
-	return client
+	return &http.Client{Transport: s.httpTransport}
 }

@@ -4,7 +4,6 @@ package signalws
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
 	"net/http"
 
@@ -19,16 +18,12 @@ type Conn struct {
 }
 
 // Dial opens a WebSocket connection to the given URL.
-// If tlsConf is non-nil, it is used for the TLS handshake.
+// Use the same HTTP transport for the initial upgrade and every reconnect.
 // Optional HTTP headers are added to the upgrade request.
-func Dial(ctx context.Context, url string, tlsConf *tls.Config, headers ...http.Header) (*Conn, error) {
+func Dial(ctx context.Context, url string, httpTransport http.RoundTripper, headers ...http.Header) (*Conn, error) {
 	opts := &websocket.DialOptions{}
-	if tlsConf != nil {
-		opts.HTTPClient = &http.Client{
-			Transport: &http.Transport{
-				TLSClientConfig: tlsConf,
-			},
-		}
+	if httpTransport != nil {
+		opts.HTTPClient = &http.Client{Transport: httpTransport}
 	}
 	if len(headers) > 0 {
 		opts.HTTPHeader = headers[0]

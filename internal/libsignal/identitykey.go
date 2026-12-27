@@ -49,8 +49,8 @@ func DeserializeIdentityKeyPair(data []byte) (*IdentityKeyPair, error) {
 		return nil, err
 	}
 	return &IdentityKeyPair{
-		PublicKey:  &PublicKey{ptr: pairOut.first.raw},
-		PrivateKey: &PrivateKey{ptr: pairOut.second.raw},
+		PublicKey:  trackOwned(&PublicKey{ptr: pairOut.first.raw}),
+		PrivateKey: trackOwned(&PrivateKey{ptr: pairOut.second.raw}),
 	}, nil
 }
 

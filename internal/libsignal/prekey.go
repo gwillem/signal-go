@@ -18,7 +18,7 @@ func NewPreKeyRecord(id uint32, pub *PublicKey, priv *PrivateKey) (*PreKeyRecord
 	if err := wrapError(C.signal_pre_key_record_new(&out, C.uint32_t(id), pubPtr, privPtr)); err != nil {
 		return nil, err
 	}
-	return &PreKeyRecord{ptr: out.raw}, nil
+	return trackOwned(&PreKeyRecord{ptr: out.raw}), nil
 }
 
 // DeserializePreKeyRecord reconstructs a pre-key record from serialized form.
@@ -27,7 +27,7 @@ func DeserializePreKeyRecord(data []byte) (*PreKeyRecord, error) {
 	if err := wrapError(C.signal_pre_key_record_deserialize(&out, borrowedBuffer(data))); err != nil {
 		return nil, err
 	}
-	return &PreKeyRecord{ptr: out.raw}, nil
+	return trackOwned(&PreKeyRecord{ptr: out.raw}), nil
 }
 
 // ID returns the pre-key ID.
@@ -47,7 +47,7 @@ func (r *PreKeyRecord) PublicKey() (*PublicKey, error) {
 	if err := wrapError(C.signal_pre_key_record_get_public_key(&out, cPtr)); err != nil {
 		return nil, err
 	}
-	return &PublicKey{ptr: out.raw}, nil
+	return trackOwned(&PublicKey{ptr: out.raw}), nil
 }
 
 // PrivateKey returns the private key from this record.
@@ -57,7 +57,7 @@ func (r *PreKeyRecord) PrivateKey() (*PrivateKey, error) {
 	if err := wrapError(C.signal_pre_key_record_get_private_key(&out, cPtr)); err != nil {
 		return nil, err
 	}
-	return &PrivateKey{ptr: out.raw}, nil
+	return trackOwned(&PrivateKey{ptr: out.raw}), nil
 }
 
 // Serialize returns the serialized form of this pre-key record.
@@ -74,6 +74,7 @@ func (r *PreKeyRecord) Serialize() ([]byte, error) {
 func (r *PreKeyRecord) Destroy() {
 	if r.ptr != nil {
 		C.signal_pre_key_record_destroy(C.SignalMutPointerPreKeyRecord{raw: r.ptr})
+		releaseOwned(r)
 		r.ptr = nil
 	}
 }
@@ -91,7 +92,7 @@ func NewSignedPreKeyRecord(id uint32, timestamp uint64, pub *PublicKey, priv *Pr
 	if err := wrapError(C.signal_signed_pre_key_record_new(&out, C.uint32_t(id), C.uint64_t(timestamp), pubPtr, privPtr, borrowedBuffer(signature))); err != nil {
 		return nil, err
 	}
-	return &SignedPreKeyRecord{ptr: out.raw}, nil
+	return trackOwned(&SignedPreKeyRecord{ptr: out.raw}), nil
 }
 
 // DeserializeSignedPreKeyRecord reconstructs from serialized form.
@@ -100,7 +101,7 @@ func DeserializeSignedPreKeyRecord(data []byte) (*SignedPreKeyRecord, error) {
 	if err := wrapError(C.signal_signed_pre_key_record_deserialize(&out, borrowedBuffer(data))); err != nil {
 		return nil, err
 	}
-	return &SignedPreKeyRecord{ptr: out.raw}, nil
+	return trackOwned(&SignedPreKeyRecord{ptr: out.raw}), nil
 }
 
 // ID returns the signed pre-key ID.
@@ -120,7 +121,7 @@ func (r *SignedPreKeyRecord) PublicKey() (*PublicKey, error) {
 	if err := wrapError(C.signal_signed_pre_key_record_get_public_key(&out, cPtr)); err != nil {
 		return nil, err
 	}
-	return &PublicKey{ptr: out.raw}, nil
+	return trackOwned(&PublicKey{ptr: out.raw}), nil
 }
 
 // Signature returns the signature from this signed pre-key record.
@@ -147,6 +148,7 @@ func (r *SignedPreKeyRecord) Serialize() ([]byte, error) {
 func (r *SignedPreKeyRecord) Destroy() {
 	if r.ptr != nil {
 		C.signal_signed_pre_key_record_destroy(C.SignalMutPointerSignedPreKeyRecord{raw: r.ptr})
+		releaseOwned(r)
 		r.ptr = nil
 	}
 }

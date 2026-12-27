@@ -2,7 +2,6 @@ package libsignal
 
 /*
 #include "libsignal-ffi.h"
-#include "bridge.h"
 */
 import "C"
 import (
@@ -28,7 +27,7 @@ func NewServerPublicParams(data []byte) (*ServerPublicParams, error) {
 	if err := wrapError(C.signal_server_public_params_deserialize(&ptr, borrowedBuffer(data))); err != nil {
 		return nil, fmt.Errorf("deserialize server public params: %w", err)
 	}
-	return &ServerPublicParams{ptr: ptr}, nil
+	return trackOwned(&ServerPublicParams{ptr: ptr}), nil
 }
 
 // NewServerPublicParamsFromBase64 deserializes server public params from base64.
@@ -49,6 +48,7 @@ func GetSignalServerPublicParams() (*ServerPublicParams, error) {
 func (p *ServerPublicParams) Close() {
 	if p.ptr.raw != nil {
 		C.signal_server_public_params_destroy(p.ptr)
+		releaseOwned(p)
 		p.ptr.raw = nil
 	}
 }
@@ -71,8 +71,8 @@ func (p *ServerPublicParams) ReceiveAuthCredentialWithPni(aci, pni [16]byte, red
 	if err := wrapError(C.signal_server_public_params_receive_auth_credential_with_pni_as_service_id(
 		&out,
 		C.SignalConstPointerServerPublicParams(p.ptr),
-		C.as_service_id(unsafe.Pointer(&aciBytes[0])),
-		C.as_service_id(unsafe.Pointer(&pniBytes[0])),
+		(*[17]C.uint8_t)(unsafe.Pointer(&aciBytes[0])),
+		(*[17]C.uint8_t)(unsafe.Pointer(&pniBytes[0])),
 		C.uint64_t(redemptionTime),
 		borrowedBuffer(response),
 	)); err != nil {

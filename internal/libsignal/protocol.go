@@ -9,7 +9,7 @@ import "time"
 // ProcessPreKeyBundle establishes a session using a pre-key bundle.
 func ProcessPreKeyBundle(
 	bundle *PreKeyBundle,
-	address *Address,
+	address, local *Address,
 	sessionStore SessionStore,
 	identityStore IdentityKeyStore,
 	now time.Time,
@@ -24,13 +24,13 @@ func ProcessPreKeyBundle(
 	cIdentity := C.SignalConstPointerFfiIdentityKeyStoreStruct{raw: cIdentityStore}
 	nowMs := C.uint64_t(now.UnixMilli())
 
-	return wrapError(C.signal_process_prekey_bundle(cBundle, cAddr, cSession, cIdentity, nowMs))
+	return wrapError(C.signal_process_prekey_bundle(cBundle, cAddr, C.SignalConstPointerProtocolAddress{raw: local.ptr}, cSession, cIdentity, nowMs))
 }
 
 // Encrypt encrypts plaintext for the given address.
 func Encrypt(
 	plaintext []byte,
-	address *Address,
+	address, local *Address,
 	sessionStore SessionStore,
 	identityStore IdentityKeyStore,
 	now time.Time,
@@ -45,16 +45,16 @@ func Encrypt(
 	cIdentity := C.SignalConstPointerFfiIdentityKeyStoreStruct{raw: cIdentityStore}
 	nowMs := C.uint64_t(now.UnixMilli())
 
-	if err := wrapError(C.signal_encrypt_message(&out, borrowedBuffer(plaintext), cAddr, cSession, cIdentity, nowMs)); err != nil {
+	if err := wrapError(C.signal_encrypt_message(&out, borrowedBuffer(plaintext), cAddr, C.SignalConstPointerProtocolAddress{raw: local.ptr}, cSession, cIdentity, nowMs)); err != nil {
 		return nil, err
 	}
-	return &CiphertextMessage{ptr: out.raw}, nil
+	return trackOwned(&CiphertextMessage{ptr: out.raw}), nil
 }
 
 // DecryptPreKeyMessage decrypts a pre-key signal message (first message in a session).
 func DecryptPreKeyMessage(
 	message *PreKeySignalMessage,
-	address *Address,
+	address, local *Address,
 	sessionStore SessionStore,
 	identityStore IdentityKeyStore,
 	preKeyStore PreKeyStore,
@@ -80,7 +80,7 @@ func DecryptPreKeyMessage(
 	cSigned := C.SignalConstPointerFfiSignedPreKeyStoreStruct{raw: cSignedStore}
 	cKyber := C.SignalConstPointerFfiKyberPreKeyStoreStruct{raw: cKyberStore}
 
-	if err := wrapError(C.signal_decrypt_pre_key_message(&buf, cMsg, cAddr, cSession, cIdentity, cPreKey, cSigned, cKyber)); err != nil {
+	if err := wrapError(C.signal_decrypt_pre_key_message(&buf, cMsg, cAddr, C.SignalConstPointerProtocolAddress{raw: local.ptr}, cSession, cIdentity, cPreKey, cSigned, cKyber)); err != nil {
 		return nil, err
 	}
 	return freeOwnedBuffer(buf), nil
@@ -89,7 +89,7 @@ func DecryptPreKeyMessage(
 // DecryptMessage decrypts a regular signal message (after session is established).
 func DecryptMessage(
 	message *SignalMessage,
-	address *Address,
+	address, local *Address,
 	sessionStore SessionStore,
 	identityStore IdentityKeyStore,
 ) ([]byte, error) {
@@ -103,7 +103,7 @@ func DecryptMessage(
 	cSession := C.SignalConstPointerFfiSessionStoreStruct{raw: cSessionStore}
 	cIdentity := C.SignalConstPointerFfiIdentityKeyStoreStruct{raw: cIdentityStore}
 
-	if err := wrapError(C.signal_decrypt_message(&buf, cMsg, cAddr, cSession, cIdentity)); err != nil {
+	if err := wrapError(C.signal_decrypt_message(&buf, cMsg, cAddr, C.SignalConstPointerProtocolAddress{raw: local.ptr}, cSession, cIdentity)); err != nil {
 		return nil, err
 	}
 	return freeOwnedBuffer(buf), nil

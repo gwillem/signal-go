@@ -20,7 +20,7 @@ func TestSessionRecordSerializeRoundTrip(t *testing.T) {
 	}
 	defer bobAddr.Destroy()
 
-	err = ProcessPreKeyBundle(bobBundle, bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	err = ProcessPreKeyBundle(bobBundle, bobAddr, testLocalAddress(t), alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatalf("ProcessPreKeyBundle: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestSessionRecordArchiveCurrentState(t *testing.T) {
 	}
 	defer bobAddr.Destroy()
 
-	err = ProcessPreKeyBundle(bobBundle, bobAddr, alice.sessionStore, alice.identityStore, time.Now())
+	err = ProcessPreKeyBundle(bobBundle, bobAddr, testLocalAddress(t), alice.sessionStore, alice.identityStore, time.Now())
 	if err != nil {
 		t.Fatalf("ProcessPreKeyBundle: %v", err)
 	}

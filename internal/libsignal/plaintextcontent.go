@@ -20,7 +20,7 @@ func NewPlaintextContentFromDecryptionError(dem *DecryptionErrorMessage) (*Plain
 	if err := wrapError(C.signal_plaintext_content_from_decryption_error_message(&out, cDem)); err != nil {
 		return nil, err
 	}
-	return &PlaintextContent{ptr: out.raw}, nil
+	return trackOwned(&PlaintextContent{ptr: out.raw}), nil
 }
 
 // DeserializePlaintextContent reconstructs from serialized form.
@@ -29,7 +29,7 @@ func DeserializePlaintextContent(data []byte) (*PlaintextContent, error) {
 	if err := wrapError(C.signal_plaintext_content_deserialize(&out, borrowedBuffer(data))); err != nil {
 		return nil, err
 	}
-	return &PlaintextContent{ptr: out.raw}, nil
+	return trackOwned(&PlaintextContent{ptr: out.raw}), nil
 }
 
 // Serialize returns the serialized form of the PlaintextContent.
@@ -56,6 +56,7 @@ func (p *PlaintextContent) Body() ([]byte, error) {
 func (p *PlaintextContent) Destroy() {
 	if p.ptr != nil {
 		C.signal_plaintext_content_destroy(C.SignalMutPointerPlaintextContent{raw: p.ptr})
+		releaseOwned(p)
 		p.ptr = nil
 	}
 }
@@ -68,5 +69,5 @@ func CiphertextMessageFromPlaintextContent(p *PlaintextContent) (*CiphertextMess
 	if err := wrapError(C.signal_ciphertext_message_from_plaintext_content(&out, cPtr)); err != nil {
 		return nil, err
 	}
-	return &CiphertextMessage{ptr: out.raw}, nil
+	return trackOwned(&CiphertextMessage{ptr: out.raw}), nil
 }

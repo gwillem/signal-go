@@ -14,6 +14,7 @@ type SenderKeyRecord struct {
 func (r *SenderKeyRecord) Destroy() {
 	if r.ptr != nil {
 		C.signal_sender_key_record_destroy(C.SignalMutPointerSenderKeyRecord{raw: r.ptr})
+		releaseOwned(r)
 		r.ptr = nil
 	}
 }
@@ -33,7 +34,7 @@ func DeserializeSenderKeyRecord(data []byte) (*SenderKeyRecord, error) {
 	if err := wrapError(C.signal_sender_key_record_deserialize(&out, borrowedBuffer(data))); err != nil {
 		return nil, err
 	}
-	return &SenderKeyRecord{ptr: out.raw}, nil
+	return trackOwned(&SenderKeyRecord{ptr: out.raw}), nil
 }
 
 // SenderKeyDistributionMessage wraps a libsignal sender key distribution message.
@@ -46,6 +47,7 @@ type SenderKeyDistributionMessage struct {
 func (m *SenderKeyDistributionMessage) Destroy() {
 	if m.ptr != nil {
 		C.signal_sender_key_distribution_message_destroy(C.SignalMutPointerSenderKeyDistributionMessage{raw: m.ptr})
+		releaseOwned(m)
 		m.ptr = nil
 	}
 }
@@ -65,7 +67,7 @@ func DeserializeSenderKeyDistributionMessage(data []byte) (*SenderKeyDistributio
 	if err := wrapError(C.signal_sender_key_distribution_message_deserialize(&out, borrowedBuffer(data))); err != nil {
 		return nil, err
 	}
-	return &SenderKeyDistributionMessage{ptr: out.raw}, nil
+	return trackOwned(&SenderKeyDistributionMessage{ptr: out.raw}), nil
 }
 
 // ProcessSenderKeyDistributionMessage processes a received sender key distribution message,
@@ -129,7 +131,7 @@ func CreateSenderKeyDistributionMessage(
 	if err := wrapError(C.signal_sender_key_distribution_message_create(&out, cSender, cDistID, cStorePtr)); err != nil {
 		return nil, err
 	}
-	return &SenderKeyDistributionMessage{ptr: out.raw}, nil
+	return trackOwned(&SenderKeyDistributionMessage{ptr: out.raw}), nil
 }
 
 // GroupEncryptMessage encrypts a message using sender key for group messaging.
@@ -157,5 +159,5 @@ func GroupEncryptMessage(
 	if err := wrapError(C.signal_group_encrypt_message(&out, cSender, cDistID, borrowedBuffer(plaintext), cStorePtr)); err != nil {
 		return nil, err
 	}
-	return &CiphertextMessage{ptr: out.raw}, nil
+	return trackOwned(&CiphertextMessage{ptr: out.raw}), nil
 }

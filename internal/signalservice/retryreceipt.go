@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"math/big"
 	"slices"
 	"strings"
 	"time"
@@ -44,17 +45,8 @@ func (snd *Sender) sendRetryReceipt(ctx context.Context,
 	return snd.sendEncryptedMessage(ctx, senderACI, contentBytes)
 }
 
-// handleRetryReceipt processes an incoming retry receipt (DecryptionErrorMessage)
-// from a peer who couldn't decrypt our message. It archives the broken session
-// and sends a null message to establish a fresh session.
-func (snd *Sender) handleRetryReceipt(ctx context.Context,
-	requesterACI string, requesterDevice uint32,
-) error {
-	// Archive the broken session.
-	if err := snd.dataStore.ArchiveSession(requesterACI, requesterDevice); err != nil {
-		return fmt.Errorf("handle retry: archive session: %w", err)
-	}
-
+// resetSession is called only after a matching session was archived.
+func (snd *Sender) resetSession(ctx context.Context, requesterACI string, requesterDevice uint32) error {
 	// Send a null message to establish a fresh session. Start with device 1 and
 	// the requesting device to avoid an extra 409 round trip discovering it.
 	initialDevices := []int{1}
@@ -67,34 +59,34 @@ func (snd *Sender) handleRetryReceipt(ctx context.Context,
 // sendNullMessageWithDevices sends a NullMessage starting with the given device list.
 // Used for retry receipt handling where we know some devices upfront.
 func (snd *Sender) sendNullMessageWithDevices(ctx context.Context, recipient string, initialDevices []int) error {
-	contentBytes, err := makeNullMessageContent()
+	null, err := paddedNullMessage()
 	if err != nil {
 		return err
 	}
-	return snd.sendEncryptedMessageWithDevices(ctx, recipient, initialDevices, contentBytes)
+	contentBytes, err := pb.Marshal(&proto.Content{NullMessage: null})
+	if err != nil {
+		return err
+	}
+	sender := *snd
+	sender.implicit = true
+	sender.nonUrgent = true
+	return sender.sendEncryptedMessageWithDevices(ctx, recipient, initialDevices, contentBytes)
 }
 
-// nullMessagePaddingSize matches Signal-Android's NullMessage padding length
-// (PushServiceSocket.java / NullMessage).
-const nullMessagePaddingSize = 140
-
-// makeNullMessageContent creates a serialized NullMessage with random padding.
-func makeNullMessageContent() ([]byte, error) {
-	padding := make([]byte, nullMessagePaddingSize)
-	if _, err := rand.Read(padding); err != nil {
-		return nil, fmt.Errorf("null message: random padding: %w", err)
-	}
-
-	content := &proto.Content{
-		NullMessage: &proto.NullMessage{
-			Padding: padding,
-		},
-	}
-	contentBytes, err := pb.Marshal(content)
+// SignalServiceMessageSender pads null messages with a serialized data
+// message containing 1 to 140 random bytes encoded as base64.
+func paddedNullMessage() (*proto.NullMessage, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(140))
 	if err != nil {
-		return nil, fmt.Errorf("null message: marshal: %w", err)
+		return nil, err
 	}
-	return contentBytes, nil
+	padding := make([]byte, n.Int64()+1)
+	rand.Read(padding)
+	body, err := pb.Marshal(&proto.DataMessage{Body: pb.String(base64.StdEncoding.EncodeToString(padding))})
+	if err != nil {
+		return nil, err
+	}
+	return &proto.NullMessage{Padding: body}, nil
 }
 
 // prepareSendDevices resolves the device list for a recipient, filtering out
@@ -181,6 +173,39 @@ func (snd *Sender) encryptAndSendWithTimestamp(ctx context.Context, recipient st
 
 // encryptAndSendWithIdentity performs a single encrypt-and-send attempt using the given identity store.
 func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient string, contentBytes []byte, deviceIDs []int, timestamp uint64, identityStore libsignal.IdentityKeyStore) error {
+	messages, err := snd.encryptForDevices(ctx, recipient, contentBytes, deviceIDs, identityStore)
+	if err != nil {
+		return err
+	}
+	msgList := &outgoingMessageList{
+		needsSync:   snd.needsSync,
+		Destination: recipient,
+		Timestamp:   timestamp,
+		Messages:    messages,
+		Urgent:      !snd.nonUrgent,
+		Online:      snd.online,
+	}
+
+	// Log outgoing message details for debugging.
+	for _, m := range messages {
+		logf(snd.logger, "outgoing: device=%d type=%v regID=%d contentLen=%d",
+			m.DestinationDeviceID, m.Type, m.DestinationRegistrationID, len(contentBytes))
+	}
+
+	err = snd.sendHTTPMessage(ctx, recipient, msgList)
+	if err == nil && snd.remember != nil {
+		snd.remember(msgList)
+	}
+	return err
+}
+
+// encryptForDevices also builds per-device sync messages embedded in a number change.
+func (snd *Sender) encryptForDevices(ctx context.Context, recipient string, contentBytes []byte, deviceIDs []int, identityStore libsignal.IdentityKeyStore) ([]outgoingMessage, error) {
+	local, err := libsignal.NewAddress(snd.localACI, uint32(snd.localDeviceID))
+	if err != nil {
+		return nil, fmt.Errorf("local address: %w", err)
+	}
+	defer local.Destroy()
 	now := time.Now()
 
 	// Add Signal transport padding before encryption.
@@ -194,13 +219,13 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 	for _, deviceID := range deviceIDs {
 		addr, err := libsignal.NewAddress(recipient, uint32(deviceID))
 		if err != nil {
-			return fmt.Errorf("send: create address for device %d: %w", deviceID, err)
+			return nil, fmt.Errorf("send: create address for device %d: %w", deviceID, err)
 		}
 
 		session, err := snd.cryptoStore.LoadSession(addr)
 		if err != nil {
 			addr.Destroy()
-			return fmt.Errorf("send: load session for device %d: %w", deviceID, err)
+			return nil, fmt.Errorf("send: load session for device %d: %w", deviceID, err)
 		}
 
 		var registrationID int
@@ -217,11 +242,11 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 					skippedDevices = append(skippedDevices, deviceID)
 					continue
 				}
-				return fmt.Errorf("send: get pre-keys for device %d: %w", deviceID, err)
+				return nil, fmt.Errorf("send: get pre-keys for device %d: %w", deviceID, err)
 			}
 			if len(preKeyResp.Devices) == 0 {
 				addr.Destroy()
-				return fmt.Errorf("send: no devices in pre-key response for device %d", deviceID)
+				return nil, fmt.Errorf("send: no devices in pre-key response for device %d", deviceID)
 			}
 
 			dev := preKeyResp.Devices[0]
@@ -230,13 +255,13 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 			bundle, err := buildPreKeyBundle(preKeyResp.IdentityKey, dev)
 			if err != nil {
 				addr.Destroy()
-				return fmt.Errorf("send: build pre-key bundle for device %d: %w", deviceID, err)
+				return nil, fmt.Errorf("send: build pre-key bundle for device %d: %w", deviceID, err)
 			}
 
-			if err := libsignal.ProcessPreKeyBundle(bundle, addr, snd.cryptoStore, identityStore, now); err != nil {
+			if err := libsignal.ProcessPreKeyBundle(bundle, addr, local, snd.cryptoStore, identityStore, now); err != nil {
 				bundle.Destroy()
 				addr.Destroy()
-				return fmt.Errorf("send: process pre-key bundle for device %d: %w", deviceID, err)
+				return nil, fmt.Errorf("send: process pre-key bundle for device %d: %w", deviceID, err)
 			}
 			bundle.Destroy()
 		} else {
@@ -245,27 +270,27 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 			session.Destroy()
 			if err != nil {
 				addr.Destroy()
-				return fmt.Errorf("send: get registration id for device %d: %w", deviceID, err)
+				return nil, fmt.Errorf("send: get registration id for device %d: %w", deviceID, err)
 			}
 			registrationID = int(regID)
 		}
 
-		ciphertext, err := libsignal.Encrypt(paddedContent, addr, snd.cryptoStore, identityStore, now)
+		ciphertext, err := libsignal.Encrypt(paddedContent, addr, local, snd.cryptoStore, identityStore, now)
 		addr.Destroy()
 		if err != nil {
-			return fmt.Errorf("send: encrypt for device %d: %w", deviceID, err)
+			return nil, fmt.Errorf("send: encrypt for device %d: %w", deviceID, err)
 		}
 
 		msgType, err := ciphertext.Type()
 		if err != nil {
 			ciphertext.Destroy()
-			return fmt.Errorf("send: ciphertext type for device %d: %w", deviceID, err)
+			return nil, fmt.Errorf("send: ciphertext type for device %d: %w", deviceID, err)
 		}
 
 		ctBytes, err := ciphertext.Serialize()
 		ciphertext.Destroy()
 		if err != nil {
-			return fmt.Errorf("send: serialize ciphertext for device %d: %w", deviceID, err)
+			return nil, fmt.Errorf("send: serialize ciphertext for device %d: %w", deviceID, err)
 		}
 
 		messages = append(messages, outgoingMessage{
@@ -286,21 +311,8 @@ func (snd *Sender) encryptAndSendWithIdentity(ctx context.Context, recipient str
 	}
 
 	if len(messages) == 0 {
-		return fmt.Errorf("send: no reachable devices for %s", recipient)
+		return nil, fmt.Errorf("send: no reachable devices for %s", recipient)
 	}
 
-	msgList := &outgoingMessageList{
-		Destination: recipient,
-		Timestamp:   timestamp,
-		Messages:    messages,
-		Urgent:      true,
-	}
-
-	// Log outgoing message details for debugging.
-	for _, m := range messages {
-		logf(snd.logger, "outgoing: device=%d type=%v regID=%d contentLen=%d paddedLen=%d",
-			m.DestinationDeviceID, m.Type, m.DestinationRegistrationID, len(contentBytes), len(paddedContent))
-	}
-
-	return snd.sendHTTPMessage(ctx, recipient, msgList)
+	return messages, nil
 }

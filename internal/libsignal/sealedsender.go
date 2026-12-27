@@ -18,6 +18,7 @@ type UnidentifiedSenderMessageContent struct {
 func (u *UnidentifiedSenderMessageContent) Destroy() {
 	if u.ptr != nil {
 		C.signal_unidentified_sender_message_content_destroy(C.SignalMutPointerUnidentifiedSenderMessageContent{raw: u.ptr})
+		releaseOwned(u)
 		u.ptr = nil
 	}
 }
@@ -51,13 +52,14 @@ type SenderCertificate struct {
 func (sc *SenderCertificate) Destroy() {
 	if sc.ptr != nil {
 		C.signal_sender_certificate_destroy(C.SignalMutPointerSenderCertificate{raw: sc.ptr})
+		releaseOwned(sc)
 		sc.ptr = nil
 	}
 }
 
 // SenderUUID returns the sender's UUID from the certificate.
 func (sc *SenderCertificate) SenderUUID() (string, error) {
-	var out *C.char
+	var out C.SignalCStringPtr
 	cPtr := C.SignalConstPointerSenderCertificate{raw: sc.ptr}
 	if err := wrapError(C.signal_sender_certificate_get_sender_uuid(&out, cPtr)); err != nil {
 		return "", err
@@ -65,14 +67,14 @@ func (sc *SenderCertificate) SenderUUID() (string, error) {
 	if out == nil {
 		return "", nil
 	}
-	s := C.GoString(out)
+	s := C.GoString((*C.char)(unsafe.Pointer(out)))
 	C.signal_free_string(out)
 	return s, nil
 }
 
 // SenderE164 returns the sender's phone number from the certificate (may be empty).
 func (sc *SenderCertificate) SenderE164() (string, error) {
-	var out *C.char
+	var out C.SignalCStringPtr
 	cPtr := C.SignalConstPointerSenderCertificate{raw: sc.ptr}
 	if err := wrapError(C.signal_sender_certificate_get_sender_e164(&out, cPtr)); err != nil {
 		return "", err
@@ -80,7 +82,7 @@ func (sc *SenderCertificate) SenderE164() (string, error) {
 	if out == nil {
 		return "", nil
 	}
-	s := C.GoString(out)
+	s := C.GoString((*C.char)(unsafe.Pointer(out)))
 	C.signal_free_string(out)
 	return s, nil
 }
@@ -131,7 +133,7 @@ func (u *UnidentifiedSenderMessageContent) GetSenderCert() (*SenderCertificate, 
 	if err := wrapError(C.signal_unidentified_sender_message_content_get_sender_cert(&out, cPtr)); err != nil {
 		return nil, err
 	}
-	return &SenderCertificate{ptr: out.raw}, nil
+	return trackOwned(&SenderCertificate{ptr: out.raw}), nil
 }
 
 // SealedSenderDecryptToUSMC decrypts the outer layer of a sealed sender message,
@@ -149,7 +151,7 @@ func SealedSenderDecryptToUSMC(
 	if err := wrapError(C.signal_sealed_session_cipher_decrypt_to_usmc(&out, borrowedBuffer(ctext), cIdentity)); err != nil {
 		return nil, err
 	}
-	return &UnidentifiedSenderMessageContent{ptr: out.raw}, nil
+	return trackOwned(&UnidentifiedSenderMessageContent{ptr: out.raw}), nil
 }
 
 // ContentHint constants for UnidentifiedSenderMessageContent.
@@ -173,13 +175,14 @@ func NewServerCertificate(keyID uint32, serverKey *PublicKey, trustRoot *Private
 	if err := wrapError(C.signal_server_certificate_new(&out, C.uint32_t(keyID), cServerKey, cTrustRoot)); err != nil {
 		return nil, err
 	}
-	return &ServerCertificate{ptr: out.raw}, nil
+	return trackOwned(&ServerCertificate{ptr: out.raw}), nil
 }
 
 // Destroy frees the underlying C resource.
 func (sc *ServerCertificate) Destroy() {
 	if sc.ptr != nil {
 		C.signal_server_certificate_destroy(C.SignalMutPointerServerCertificate{raw: sc.ptr})
+		releaseOwned(sc)
 		sc.ptr = nil
 	}
 }
@@ -191,7 +194,7 @@ func DeserializeSenderCertificate(data []byte) (*SenderCertificate, error) {
 	if err := wrapError(C.signal_sender_certificate_deserialize(&out, borrowedBuffer(data))); err != nil {
 		return nil, err
 	}
-	return &SenderCertificate{ptr: out.raw}, nil
+	return trackOwned(&SenderCertificate{ptr: out.raw}), nil
 }
 
 // NewSenderCertificate creates a new sender certificate.
@@ -221,8 +224,8 @@ func NewSenderCertificate(
 
 	if err := wrapError(C.signal_sender_certificate_new(
 		&out,
-		cSenderUUID,
-		cSenderE164,
+		(*C.int8_t)(unsafe.Pointer(cSenderUUID)),
+		(*C.int8_t)(unsafe.Pointer(cSenderE164)),
 		C.uint32_t(senderDeviceID),
 		cSenderKey,
 		C.uint64_t(expiration),
@@ -231,7 +234,7 @@ func NewSenderCertificate(
 	)); err != nil {
 		return nil, err
 	}
-	return &SenderCertificate{ptr: out.raw}, nil
+	return trackOwned(&SenderCertificate{ptr: out.raw}), nil
 }
 
 // NewUnidentifiedSenderMessageContent creates a new USMC wrapping an encrypted message.
@@ -262,7 +265,7 @@ func NewUnidentifiedSenderMessageContent(
 	)); err != nil {
 		return nil, err
 	}
-	return &UnidentifiedSenderMessageContent{ptr: out.raw}, nil
+	return trackOwned(&UnidentifiedSenderMessageContent{ptr: out.raw}), nil
 }
 
 // NewUnidentifiedSenderMessageContentFromType creates a USMC from raw message bytes and type.
@@ -295,7 +298,7 @@ func NewUnidentifiedSenderMessageContentFromType(
 	)); err != nil {
 		return nil, err
 	}
-	return &UnidentifiedSenderMessageContent{ptr: out.raw}, nil
+	return trackOwned(&UnidentifiedSenderMessageContent{ptr: out.raw}), nil
 }
 
 // SealedSenderMultiRecipientEncrypt encrypts a USMC for multiple recipients at once (SSv2).
