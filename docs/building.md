@@ -95,8 +95,28 @@ the leading v. Unversioned builds retain the development version.
 The packaging job checks source revisions, digests, archive members and
 the executable bit. Only a tag push can run the write job. It publishes
 `SHA256SUMS` and three archives named `signal-cli-<tag>-<platform>.tar.gz`.
-Each archive contains `signal-cli` and `LICENSE`. The macOS executable is
-not notarized. On Linux, the CLI needs glibc and the C++ runtime.
+Each archive contains `signal-cli` and `LICENSE`. The v0.10.0 Linux builds
+require glibc 2.39 or newer and the C++ runtime. For older Linux systems
+use a local source build with the target system's toolchain. The macOS
+build targets Apple silicon on macOS 14 or newer and is not notarized.
+
+To verify a single archive, set `platform` to `linux-amd64`, `linux-arm64`
+or `darwin-arm64` and run the following in a fresh directory.
+
+```sh
+set -e
+tag=v0.10.0
+platform=linux-amd64
+asset=signal-cli-$tag-$platform.tar.gz
+gh release download "$tag" -R gwillem/signal-go -p SHA256SUMS -p "$asset"
+shasum -a 256 "$asset" | grep -Fx -f SHA256SUMS
+tar -xzf "$asset"
+./signal-cli --version
+```
+
+If GitHub cancels a macOS job before assigning a runner, inspect the job
+annotations. For a capacity error, retry the individual job from the same
+run and verify the resulting package. Do not move the release tag.
 
 See the [pure Go feasibility review](pure-go.md) for native dependencies.
 
