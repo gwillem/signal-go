@@ -79,7 +79,7 @@ func RegistrationLock(ctx context.Context, rt *TokioAsyncContext, manager *Conne
 			if remove {
 				return C.signal_authenticated_chat_connection_clear_registration_lock(p, runtime, chat)
 			}
-			return C.signal_authenticated_chat_connection_set_registration_lock(p, runtime, chat, (*[32]C.uchar)(unsafe.Pointer(&key[0])))
+			return C.signal_authenticated_chat_connection_set_registration_lock(p, runtime, chat, (*C.SignalType_FixedArray32_uint8_t)(unsafe.Pointer(&key[0])))
 		})
 	})
 }
@@ -87,13 +87,13 @@ func RegistrationLock(ctx context.Context, rt *TokioAsyncContext, manager *Conne
 // RegistrationLockToken derives the token used by registration and number changes.
 func RegistrationLockToken(master [32]byte) ([32]byte, error) {
 	var out [32]byte
-	err := wrapError(C.signal_svr_key_derive_registration_lock((*C.SignalType_FixedArray32_uint8_t)(unsafe.Pointer(&out)), (*[32]C.uchar)(unsafe.Pointer(&master))))
+	err := wrapError(C.signal_svr_key_derive_registration_lock((*C.SignalType_FixedArray32_uint8_t)(unsafe.Pointer(&out)), (*C.SignalType_FixedArray32_uint8_t)(unsafe.Pointer(&master))))
 	return out, err
 }
 
 // RegistrationRecoveryPassword uses the account's existing SVR master key.
 func RegistrationRecoveryPassword(master [32]byte) ([32]byte, error) {
 	var out [32]byte
-	err := wrapError(C.signal_svr_key_derive_registration_recovery_password((*C.SignalType_FixedArray32_uint8_t)(unsafe.Pointer(&out)), (*[32]C.uchar)(unsafe.Pointer(&master))))
+	err := wrapError(C.signal_svr_key_derive_registration_recovery_password((*C.SignalType_FixedArray32_uint8_t)(unsafe.Pointer(&out)), (*C.SignalType_FixedArray32_uint8_t)(unsafe.Pointer(&master))))
 	return out, err
 }

@@ -39,13 +39,13 @@ func ReceiveEndorsements(
 ) ([][]byte, error) {
 	var out C.SignalBytestringArray
 
-	paramsPtr := (*[289]C.uchar)(unsafe.Pointer(&groupSecretParams[0]))
+	paramsPtr := (*C.SignalType_FixedArray289_uint8_t)(unsafe.Pointer(&groupSecretParams[0]))
 
 	if err := wrapError(C.signal_group_send_endorsements_response_receive_and_combine_with_service_ids(
 		&out,
 		borrowedBuffer(responseBytes),
 		borrowedBuffer(groupMembers),
-		(*[17]C.uint8_t)(unsafe.Pointer(&localUser[0])),
+		(*C.SignalType_FixedArray17_uint8_t)(unsafe.Pointer(&localUser[0])),
 		C.uint64_t(now),
 		paramsPtr,
 		C.SignalConstPointerServerPublicParams(serverPublicParams.ptr),
@@ -95,7 +95,7 @@ func CombineEndorsements(endorsements [][]byte) ([]byte, error) {
 func EndorsementToFullToken(endorsement []byte, groupSecretParams GroupSecretParams, expiration uint64) ([]byte, error) {
 	// Step 1: endorsement → token
 	var tokenBuf C.SignalOwnedBuffer
-	paramsPtr := (*[289]C.uchar)(unsafe.Pointer(&groupSecretParams[0]))
+	paramsPtr := (*C.SignalType_FixedArray289_uint8_t)(unsafe.Pointer(&groupSecretParams[0]))
 	if err := wrapError(C.signal_group_send_endorsement_to_token(
 		&tokenBuf,
 		borrowedBuffer(endorsement),
