@@ -25,18 +25,22 @@ ifeq ($(UNAME_S),Linux)
   endif
 endif
 
-.PHONY: header deps deps-all deps-download deps-darwin-arm64 deps-linux-amd64 deps-linux-arm64 test clean proto
+.PHONY: header deps deps-all deps-download deps-download-native deps-darwin-arm64 deps-linux-amd64 deps-linux-arm64 test clean proto
 
 deps: $(LIBSIGNAL_SRC)/rust/bridge/ffi/Cargo.toml
 	$(MAKE) deps-$(NATIVE_PLATFORM)
 
-deps-download:
+deps-download: PLATFORMS := darwin-arm64 linux-amd64 linux-arm64
+deps-download-native: PLATFORMS := $(NATIVE_PLATFORM)
+deps-download deps-download-native:
 	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
-	for asset in libsignal_ffi-darwin-arm64.a libsignal_ffi-linux-amd64.a libsignal_ffi-linux-arm64.a libsignal-ffi.h SHA256SUMS; do \
-		curl -fsSL "$(LIBSIGNAL_BIN_URL)/$$asset" -o "$$tmp/$$asset"; \
+	test -n "$(PLATFORMS)"; \
+	curl -fsSL --retry 3 "$(LIBSIGNAL_BIN_URL)/SHA256SUMS" -o "$$tmp/SHA256SUMS"; \
+	for asset in libsignal-ffi.h $(foreach platform,$(PLATFORMS),libsignal_ffi-$(platform).a); do \
+		curl -fsSL --retry 3 "$(LIBSIGNAL_BIN_URL)/$$asset" -o "$$tmp/$$asset"; \
+		(cd "$$tmp" && shasum -a 256 "$$asset" | grep -Fx -f SHA256SUMS); \
 	done; \
-	(cd "$$tmp" && shasum -a 256 -c SHA256SUMS); \
-	for platform in darwin-arm64 linux-amd64 linux-arm64; do \
+	for platform in $(PLATFORMS); do \
 		mkdir -p "$(LIB_DIR)/$$platform"; \
 		cp "$$tmp/libsignal_ffi-$$platform.a" "$(LIB_DIR)/$$platform/libsignal_ffi.a"; \
 	done; \
@@ -91,4 +95,4 @@ clean:
 
 .PHONY: signal-cli
 signal-cli:
-	go build -o signal-cli ./cmd/signal-cli
+	go build -trimpath $(if $(CLI_VERSION),-ldflags "-X main.version=$(CLI_VERSION)") -o signal-cli ./cmd/signal-cli

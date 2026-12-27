@@ -12,11 +12,19 @@ The CLI uses a separate store. Re-link your account before switching.
 To opt out of temporary storage of undelivered direct and group messages, pass
 `--disable-send-log` before the command.
 
-## Build and link
+## Install, build and link
 
-Use Go 1.27.4 or 1.27.5. Install the [build dependencies](docs/building.md)
-for Linux amd64, Linux arm64 or macOS arm64. Build from the pinned source
-while the libsignal-bin release is local.
+[GitHub releases](https://github.com/gwillem/signal-go/releases) with CLI
+binaries include `signal-cli-<tag>-<platform>.tar.gz` for `linux-amd64`,
+`linux-arm64` and `darwin-arm64`. Download the matching archive and
+`SHA256SUMS`, verify the checksum and extract the archive. Release binaries
+report their signal-go version. The compatibility target remains signal-cli
+0.14.11. See [release instructions](docs/building.md#cli-releases).
+
+To build locally, use Go 1.27.4 or 1.27.5. Install the
+[build dependencies](docs/building.md). With a matching libsignal-bin
+release, `make deps-download-native` can replace the source build in
+`make deps`.
 
 ```sh
 git submodule update --init build/libsignal

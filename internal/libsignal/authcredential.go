@@ -71,8 +71,8 @@ func (p *ServerPublicParams) ReceiveAuthCredentialWithPni(aci, pni [16]byte, red
 	if err := wrapError(C.signal_server_public_params_receive_auth_credential_with_pni_as_service_id(
 		&out,
 		C.SignalConstPointerServerPublicParams(p.ptr),
-		(*[17]C.uint8_t)(unsafe.Pointer(&aciBytes[0])),
-		(*[17]C.uint8_t)(unsafe.Pointer(&pniBytes[0])),
+		C.SignalType_ConstPointer_FixedArray17_uint8_t(unsafe.Pointer(&aciBytes[0])),
+		C.SignalType_ConstPointer_FixedArray17_uint8_t(unsafe.Pointer(&pniBytes[0])),
 		C.uint64_t(redemptionTime),
 		borrowedBuffer(response),
 	)); err != nil {
@@ -92,9 +92,9 @@ func (p *ServerPublicParams) CreateAuthCredentialPresentation(groupSecretParams 
 	if _, err := rand.Read(randomness[:]); err != nil {
 		return nil, fmt.Errorf("generate randomness: %w", err)
 	}
-	randomnessPtr := (*[32]C.uint8_t)(unsafe.Pointer(&randomness[0]))
+	randomnessPtr := C.SignalType_ConstPointer_FixedArray32_uint8_t(unsafe.Pointer(&randomness[0]))
 
-	paramsPtr := (*[289]C.uchar)(unsafe.Pointer(&groupSecretParams[0]))
+	paramsPtr := C.SignalType_ConstPointer_FixedArray289_uint8_t(unsafe.Pointer(&groupSecretParams[0]))
 
 	if err := wrapError(C.signal_server_public_params_create_auth_credential_with_pni_presentation_deterministic(
 		&out,

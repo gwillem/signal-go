@@ -10,6 +10,13 @@ follows libsignal's default and leaves the active identity unchanged.
 The Go bridge initializes callback structs in C so the compiler checks
 function signatures against the upstream header.
 
+For read-only fixed-size array arguments, use the header's
+`C.SignalType_ConstPointer_FixedArray<N>_uint8_t` typedef. Clang preserves the
+array typedef for those parameters while GCC exposes its underlying array
+to cgo. For writable output, use `C.SignalType_FixedArray<N>_uint8_t`.
+Run both `CC=clang make test` and `CC=gcc make test` on Linux after changing
+these bindings.
+
 ## Historical reference
 
 Reference for Go FFI consumers of `libsignal` v0.87.0. All paths are relative to the libsignal repository root.

@@ -31,7 +31,7 @@ func (g GroupIdentifier) String() string {
 // DeriveGroupSecretParams derives GroupSecretParams from a GroupMasterKey.
 func DeriveGroupSecretParams(masterKey GroupMasterKey) (GroupSecretParams, error) {
 	var out C.SignalType_FixedArray289_uint8_t
-	masterKeyPtr := (*[32]C.uchar)(unsafe.Pointer(&masterKey[0]))
+	masterKeyPtr := C.SignalType_ConstPointer_FixedArray32_uint8_t(unsafe.Pointer(&masterKey[0]))
 
 	if err := wrapError(C.signal_group_secret_params_derive_from_master_key(&out, masterKeyPtr)); err != nil {
 		return GroupSecretParams{}, fmt.Errorf("derive group secret params: %w", err)
@@ -47,7 +47,7 @@ func DeriveGroupSecretParams(masterKey GroupMasterKey) (GroupSecretParams, error
 // GetPublicParams extracts the public params from secret params.
 func (p GroupSecretParams) GetPublicParams() (GroupPublicParams, error) {
 	var out C.SignalType_FixedArray97_uint8_t
-	paramsPtr := (*[289]C.uchar)(unsafe.Pointer(&p[0]))
+	paramsPtr := C.SignalType_ConstPointer_FixedArray289_uint8_t(unsafe.Pointer(&p[0]))
 
 	if err := wrapError(C.signal_group_secret_params_get_public_params(&out, paramsPtr)); err != nil {
 		return GroupPublicParams{}, fmt.Errorf("get public params: %w", err)
@@ -63,7 +63,7 @@ func (p GroupSecretParams) GetPublicParams() (GroupPublicParams, error) {
 // GetMasterKey extracts the master key from secret params.
 func (p GroupSecretParams) GetMasterKey() (GroupMasterKey, error) {
 	var out C.SignalType_FixedArray32_uint8_t
-	paramsPtr := (*[289]C.uchar)(unsafe.Pointer(&p[0]))
+	paramsPtr := C.SignalType_ConstPointer_FixedArray289_uint8_t(unsafe.Pointer(&p[0]))
 
 	if err := wrapError(C.signal_group_secret_params_get_master_key(&out, paramsPtr)); err != nil {
 		return GroupMasterKey{}, fmt.Errorf("get master key: %w", err)
@@ -79,7 +79,7 @@ func (p GroupSecretParams) GetMasterKey() (GroupMasterKey, error) {
 // GetGroupIdentifier derives the group identifier from public params.
 func (p GroupPublicParams) GetGroupIdentifier() (GroupIdentifier, error) {
 	var out C.SignalType_FixedArray32_uint8_t
-	paramsPtr := (*[97]C.uchar)(unsafe.Pointer(&p[0]))
+	paramsPtr := C.SignalType_ConstPointer_FixedArray97_uint8_t(unsafe.Pointer(&p[0]))
 
 	if err := wrapError(C.signal_group_public_params_get_group_identifier(&out, paramsPtr)); err != nil {
 		return GroupIdentifier{}, fmt.Errorf("get group identifier: %w", err)
@@ -95,7 +95,7 @@ func (p GroupPublicParams) GetGroupIdentifier() (GroupIdentifier, error) {
 // DecryptBlob decrypts an encrypted blob from group state.
 func (p GroupSecretParams) DecryptBlob(ciphertext []byte) ([]byte, error) {
 	var out C.SignalOwnedBuffer
-	paramsPtr := (*[289]C.uchar)(unsafe.Pointer(&p[0]))
+	paramsPtr := C.SignalType_ConstPointer_FixedArray289_uint8_t(unsafe.Pointer(&p[0]))
 
 	if err := wrapError(C.signal_group_secret_params_decrypt_blob_with_padding(&out, paramsPtr, borrowedBuffer(ciphertext))); err != nil {
 		return nil, fmt.Errorf("decrypt blob: %w", err)
@@ -108,8 +108,8 @@ func (p GroupSecretParams) DecryptBlob(ciphertext []byte) ([]byte, error) {
 // Returns a 17-byte service ID (1 byte type prefix + 16 byte UUID).
 func (p GroupSecretParams) DecryptServiceID(ciphertext [65]byte) ([17]byte, error) {
 	var out [17]byte
-	paramsPtr := (*[289]C.uchar)(unsafe.Pointer(&p[0]))
-	ciphertextPtr := (*[65]C.uchar)(unsafe.Pointer(&ciphertext[0]))
+	paramsPtr := C.SignalType_ConstPointer_FixedArray289_uint8_t(unsafe.Pointer(&p[0]))
+	ciphertextPtr := C.SignalType_ConstPointer_FixedArray65_uint8_t(unsafe.Pointer(&ciphertext[0]))
 	if err := wrapError(C.signal_group_secret_params_decrypt_service_id((*C.SignalType_FixedArray17_uint8_t)(unsafe.Pointer(&out[0])), paramsPtr, ciphertextPtr)); err != nil {
 		return [17]byte{}, fmt.Errorf("decrypt service id: %w", err)
 	}
@@ -123,9 +123,9 @@ func (p GroupSecretParams) DecryptServiceID(ciphertext [65]byte) ([17]byte, erro
 // Returns the 32-byte profile key.
 func (p GroupSecretParams) DecryptProfileKey(ciphertext [65]byte, serviceID [17]byte) ([32]byte, error) {
 	var out C.SignalType_FixedArray32_uint8_t
-	paramsPtr := (*[289]C.uchar)(unsafe.Pointer(&p[0]))
-	ciphertextPtr := (*[65]C.uchar)(unsafe.Pointer(&ciphertext[0]))
-	if err := wrapError(C.signal_group_secret_params_decrypt_profile_key(&out, paramsPtr, ciphertextPtr, (*[17]C.uint8_t)(unsafe.Pointer(&serviceID[0])))); err != nil {
+	paramsPtr := C.SignalType_ConstPointer_FixedArray289_uint8_t(unsafe.Pointer(&p[0]))
+	ciphertextPtr := C.SignalType_ConstPointer_FixedArray65_uint8_t(unsafe.Pointer(&ciphertext[0]))
+	if err := wrapError(C.signal_group_secret_params_decrypt_profile_key(&out, paramsPtr, ciphertextPtr, C.SignalType_ConstPointer_FixedArray17_uint8_t(unsafe.Pointer(&serviceID[0])))); err != nil {
 		return [32]byte{}, fmt.Errorf("decrypt profile key: %w", err)
 	}
 

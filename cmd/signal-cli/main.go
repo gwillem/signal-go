@@ -27,7 +27,8 @@ import (
 	"github.com/gwillem/signal-go/internal/store"
 )
 
-const version = "0.14.11-go"
+// The release workflow sets this from the signal-go tag at link time.
+var version = "0.14.11-go"
 
 type object = map[string]any
 type result struct {
