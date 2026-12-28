@@ -129,3 +129,16 @@ membership uses revisioned actions. Storage Service writes remain incomplete.
 | libsignal Rust FFI | `build/libsignal/rust/bridge/ffi/` | [`docs/libsignal.md`](libsignal.md) — FFI architecture index |
 | Generated C header | `internal/libsignal/lib/libsignal-ffi.h` | Actual FFI function signatures |
 | signalbot | `../signalbot/internal/signal/` | Current use case, target API shape |
+
+## Importing a Java signal-cli account
+
+`ImportSignalCLI` copies credentials, identity keys, the profile key, the
+account entropy pool and all pre-keys from a signal-cli data directory into a
+new Go store. The account keeps its device ID, so nothing is registered and
+safety numbers stay the same. The one-time pre-keys are needed because the
+server keeps handing out the ones signal-cli uploaded.
+
+signal-cli numbers ACI and PNI pre-keys separately. The Go store has one ID
+space, so the import fails if the ranges overlap. Sessions, contacts,
+groups, the block list and identity trust decisions are left behind. Peers with an old session recover through a retry
+receipt. Only one program may use the account afterwards.

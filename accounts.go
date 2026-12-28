@@ -453,3 +453,13 @@ func (c *Client) ForgetContact(id string) error {
 
 // ErrGroupForbidden indicates the current account cannot read a group.
 var ErrGroupForbidden = signalservice.ErrGroupForbidden
+
+// ProfileName returns the display name of a contact. It uses the address book
+// name if there is one and otherwise fetches the profile, which requires a
+// known profile key. RefreshGroup stores the profile keys of group members.
+func (c *Client) ProfileName(ctx context.Context, aci string) (string, error) {
+	if c.service == nil {
+		return "", fmt.Errorf("client: not loaded")
+	}
+	return c.service.ProfileName(ctx, aci)
+}

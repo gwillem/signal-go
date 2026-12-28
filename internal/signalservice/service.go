@@ -132,15 +132,19 @@ func (s *Service) GetPreKeys(ctx context.Context, destination string, deviceID i
 
 // RefreshPreKeys loads stored pre-keys and re-uploads them to the server.
 func (s *Service) RefreshPreKeys(ctx context.Context) error {
-	// Upload ACI pre-keys (ID 1).
-	if err := s.uploadStoredPreKeys(ctx, "aci", 1, 1); err != nil {
-		return fmt.Errorf("refresh ACI pre-keys: %w", err)
-	}
-	// Number changes replace the initial PNI pre-key pair.
 	acct, err := s.store.LoadAccount()
 	if err != nil {
 		return err
 	}
+	// Imported accounts keep the key IDs of the previous client.
+	aciSigned, aciKyber := uint32(1), uint32(1)
+	if acct != nil && acct.ACISignedPreKeyID != 0 && acct.ACIKyberPreKeyID != 0 {
+		aciSigned, aciKyber = acct.ACISignedPreKeyID, acct.ACIKyberPreKeyID
+	}
+	if err := s.uploadStoredPreKeys(ctx, "aci", aciSigned, aciKyber); err != nil {
+		return fmt.Errorf("refresh ACI pre-keys: %w", err)
+	}
+	// Number changes and imports replace the initial PNI pre-key pair.
 	signed, kyber := uint32(0x01000001), uint32(0x01000001)
 	if acct != nil && acct.PNISignedPreKeyID != 0 && acct.PNIKyberPreKeyID != 0 {
 		signed, kyber = acct.PNISignedPreKeyID, acct.PNIKyberPreKeyID
@@ -443,6 +447,30 @@ func (s *Service) GetProfile(ctx context.Context, aci string, profileKey []byte)
 		return nil, fmt.Errorf("unmarshal profile: %w", err)
 	}
 	return &profile, nil
+}
+
+// ProfileName returns the cached name of a contact, or fetches the profile name
+// when only the profile key is known.
+func (s *Service) ProfileName(ctx context.Context, aci string) (string, error) {
+	c, err := s.store.GetContactByACI(aci)
+	if err != nil {
+		return "", err
+	}
+	if c == nil {
+		return "", fmt.Errorf("unknown contact %s", aci)
+	}
+	name := c.Name
+	if name == "" && len(c.ProfileKey) == 32 {
+		r := &Receiver{dataStore: s.store, logger: s.logger, getProfile: s.GetProfile}
+		if name, err = r.fetchProfileName(ctx, aci, c.ProfileKey); err != nil {
+			return "", fmt.Errorf("fetch profile name: %w", err)
+		}
+	}
+	if name == "" {
+		return "", fmt.Errorf("no profile name available for %s", aci)
+	}
+	// Profiles separate the given and family name with a null byte.
+	return strings.ReplaceAll(name, "\x00", " "), nil
 }
 
 // SetProfile updates the user's profile on the server.

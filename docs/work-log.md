@@ -287,3 +287,8 @@
 - Verified preview checksums, archive members, executable bits, file formats and CLI versions. The Linux executables returned 0.10.0 for both --version and JSON version locally. The macOS runner confirmed signal-cli 0.10.0. Pushed v0.10.0 at the exact preview commit after confirming the tag was unused. The [tag workflow](https://github.com/gwillem/signal-go/actions/runs/52131786236) started automatically.
 - [signal-go v0.10.0](https://github.com/gwillem/signal-go/releases/tag/v0.10.0) is published. One macOS job needed a retry after the hosted queue timed out. All three native test suites, packaging and publication passed. Downloaded all four assets and compared them byte for byte with the tested tag artifacts. All checksums and licenses matched. The binaries embed the same clean Git revision as the preview. Go recorded the final tag in place of its preview pseudo-version, so preview and tag hashes differ.
 - Ran the documented download example and Linux amd64 and arm64 plain text, JSON and JSON-RPC version checks with empty stores. The native Mac runner verified the executable version. Checked glibc and macOS deployment requirements from the final binaries and added those requirements and the separate-store migration warning to the release notes.
+
+## 2026-12-28 · Java account import, polls and profile names
+
+- Added ImportSignalCLI, SendPoll, TerminatePoll and ProfileName to the public API for a bot that runs as the primary device. RefreshPreKeys now uses the key IDs of imported accounts.
+- Checked the poll limits in Android EnvelopeContentValidator and DataMessageProcessor: 2 to 10 options, 100 graphemes per option, 200 per question and an explicit allowMultiple. Both accept polls in direct chats.
