@@ -5,6 +5,8 @@ package libsignal
 */
 import "C"
 
+import "time"
+
 // SessionRecord wraps a libsignal session record.
 type SessionRecord struct {
 	ptr *C.SignalSessionRecord
@@ -33,6 +35,14 @@ func (r *SessionRecord) Serialize() ([]byte, error) {
 func (r *SessionRecord) ArchiveCurrentState() error {
 	mPtr := C.SignalMutPointerSessionRecord{raw: r.ptr}
 	return wrapError(C.signal_session_record_archive_current_state(mPtr))
+}
+
+// HasUsableSenderChain reports whether the record can encrypt. It cannot when
+// it only has archived states, which are kept to decrypt late messages.
+func (r *SessionRecord) HasUsableSenderChain(now time.Time) (bool, error) {
+	var out C.bool
+	err := wrapError(C.signal_session_record_has_usable_sender_chain(&out, C.SignalConstPointerSessionRecord{raw: r.ptr}, C.uint64_t(now.UnixMilli())))
+	return bool(out), err
 }
 
 // RemoteRegistrationID returns the registration ID of the remote party.

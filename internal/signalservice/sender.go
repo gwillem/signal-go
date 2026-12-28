@@ -21,6 +21,7 @@ type Sender struct {
 	retryGroupID                       []byte // set only when individually resending group content
 	remember                           func(*outgoingMessageList)
 	needsSync                          *bool
+	plaintext                          *libsignal.PlaintextContent // sent instead of encrypted content
 	online, nonUrgent, implicit, story bool
 	dataStore                          senderDataStore
 	cryptoStore                        senderCryptoStore
@@ -215,6 +216,28 @@ func (snd *Sender) sendSealedEncryptedWithTimestamp(ctx context.Context, recipie
 	})
 }
 
+// encrypt encrypts the content, or wraps the plaintext of a retry receipt.
+func (snd *Sender) encrypt(content []byte, addr, local *libsignal.Address, identity libsignal.IdentityKeyStore, now time.Time) (*libsignal.CiphertextMessage, error) {
+	if snd.plaintext != nil {
+		return libsignal.CiphertextMessageFromPlaintextContent(snd.plaintext)
+	}
+	return libsignal.Encrypt(content, addr, local, snd.cryptoStore, identity, now)
+}
+
+// loadSendSession returns the session for the address, or nil if a new one is
+// needed. A record with only archived states cannot send.
+func loadSendSession(st libsignal.SessionStore, addr *libsignal.Address) (*libsignal.SessionRecord, error) {
+	session, err := st.LoadSession(addr)
+	if session == nil || err != nil {
+		return nil, err
+	}
+	if usable, err := session.HasUsableSenderChain(time.Now()); err != nil || !usable {
+		session.Destroy()
+		return nil, err
+	}
+	return session, nil
+}
+
 // trySendSealed encrypts and sends sealed sender messages to the given devices.
 func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 	paddedContent []byte, senderCert *libsignal.SenderCertificate, accessKey []byte,
@@ -236,7 +259,7 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 		}
 
 		// Establish session if needed
-		session, err := snd.cryptoStore.LoadSession(addr)
+		session, err := loadSendSession(snd.cryptoStore, addr)
 		if err != nil {
 			addr.Destroy()
 			return fmt.Errorf("sealed sender: load session: %w", err)
@@ -282,7 +305,7 @@ func (snd *Sender) trySendSealed(ctx context.Context, recipient string,
 		}
 
 		// Encrypt the inner message
-		ciphertext, err := libsignal.Encrypt(paddedContent, addr, local, snd.cryptoStore, snd.cryptoStore, now)
+		ciphertext, err := snd.encrypt(paddedContent, addr, local, snd.cryptoStore, now)
 		if err != nil {
 			addr.Destroy()
 			return fmt.Errorf("sealed sender: encrypt: %w", err)
