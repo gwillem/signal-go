@@ -50,7 +50,7 @@ func TestGroupChangeActions(t *testing.T) {
 	if _, err := s.groupActions(t.Context(), g, p, GroupUpdate{Quit: true}); err == nil {
 		t.Error("last admin left")
 	}
-	u := GroupUpdate{Name: pb.String("new title"), Expiration: pb.Uint32(0), SendPermission: "only-admins", Ban: []string{target}, Link: "enabled"}
+	u := GroupUpdate{Name: new("new title"), Expiration: pb.Uint32(0), SendPermission: "only-admins", Ban: []string{target}, Link: "enabled"}
 	a, err := s.groupActions(t.Context(), g, p, u)
 	if err != nil {
 		t.Fatal(err)

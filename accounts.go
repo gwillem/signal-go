@@ -350,9 +350,11 @@ func (c *Client) Avatar(ctx context.Context, kind, id string) ([]byte, error) {
 }
 
 // AttachmentPointer identifies an encrypted file uploaded to the Signal CDN.
-type AttachmentPointer = proto.AttachmentPointer
-type Content = proto.Content
-type DataMessage = proto.DataMessage
+type (
+	AttachmentPointer = proto.AttachmentPointer
+	Content           = proto.Content
+	DataMessage       = proto.DataMessage
+)
 
 // SendStory posts an uploaded file to one group (hex ID) or to eligible
 // address book contacts when group is empty.
@@ -397,14 +399,16 @@ func (c *Client) EndSession(ctx context.Context, recipient string) error {
 	return c.store.EndSessions(id)
 }
 
-type ContactPatch = store.ContactPatch
-type ContactDetails struct {
-	ContactInfo
-	Given, Family, NickGiven, NickFamily, Note string
-	HasProfileKey                              bool
-	Hidden                                     bool
-	Expiration                                 uint32
-}
+type (
+	ContactPatch   = store.ContactPatch
+	ContactDetails struct {
+		ContactInfo
+		Given, Family, NickGiven, NickFamily, Note string
+		HasProfileKey                              bool
+		Hidden                                     bool
+		Expiration                                 uint32
+	}
+)
 
 func (c *Client) ContactDetails() ([]ContactDetails, error) {
 	if c.store == nil {
@@ -416,7 +420,7 @@ func (c *Client) ContactDetails() ([]ContactDetails, error) {
 	}
 	result := make([]ContactDetails, 0, len(rows))
 	for _, r := range rows {
-		result = append(result, ContactDetails{ContactInfo: ContactInfo{ACI: r.ACI, Name: r.Name, Number: r.Number}, Given: r.Given, Family: r.Family, HasProfileKey: r.HasProfileKey, NickGiven: r.NickGiven, NickFamily: r.NickFamily, Note: r.Note, Hidden: r.Hidden, Expiration: r.Expiration})
+		result = append(result, ContactDetails{ACI: r.ACI, Name: r.Name, Number: r.Number, Given: r.Given, Family: r.Family, HasProfileKey: r.HasProfileKey, NickGiven: r.NickGiven, NickFamily: r.NickFamily, Note: r.Note, Hidden: r.Hidden, Expiration: r.Expiration})
 	}
 	return result, nil
 }

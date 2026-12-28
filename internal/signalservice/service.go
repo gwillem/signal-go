@@ -57,7 +57,8 @@ type ServiceConfig struct {
 
 // NewService creates a new Signal API service.
 func NewService(cfg ServiceConfig) *Service {
-	s := &Service{sendLog: cfg.SendLog,
+	s := &Service{
+		sendLog:        cfg.SendLog,
 		numberChanged:  cfg.NumberChanged,
 		receiveStories: cfg.ReceiveStories, ignoreAvatars: cfg.IgnoreAvatars,
 		transport:     NewTransport(cfg.APIURL, cfg.HTTPTransport, cfg.Logger),

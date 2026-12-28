@@ -73,7 +73,7 @@ func TestVerificationSync(t *testing.T) {
 			check(store.Trusted)
 		}
 	}
-	v := &proto.Verified{DestinationAci: pb.String(peer.String()), IdentityKey: bytes.Clone(raw), State: proto.Verified_VERIFIED.Enum()}
+	v := &proto.Verified{DestinationAci: new(peer.String()), IdentityKey: bytes.Clone(raw), State: proto.Verified_VERIFIED.Enum()}
 	v.IdentityKey[1] ^= 1
 	if err := r.applyVerification(v); err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestVerificationSync(t *testing.T) {
 	if r.applyVerification(v) == nil {
 		t.Fatal("accepted verification of self")
 	}
-	v.DestinationAci = pb.String(peer.String())
+	v.DestinationAci = new(peer.String())
 	v.State = nil
 	if r.applyVerification(v) == nil {
 		t.Fatal("accepted missing state")

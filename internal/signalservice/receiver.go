@@ -8,6 +8,7 @@ import (
 	"iter"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -103,7 +104,8 @@ func (s *Service) ReceiveMessages(ctx context.Context) iter.Seq2[Message, error]
 		defer conn.Close()
 		logf(s.logger, "connected, waiting for messages")
 
-		r := &Receiver{staging: s.staging(), ignoreAvatars: s.ignoreAvatars,
+		r := &Receiver{
+			staging: s.staging(), ignoreAvatars: s.ignoreAvatars,
 			applyNumberChange: s.applyNumberChange, replyToSync: s.replyToSync,
 			dataStore:   s.store,
 			cryptoStore: s.store,
@@ -1054,11 +1056,11 @@ func logf(logger *log.Logger, format string, args ...any) {
 // stripPadding removes Signal transport padding from decrypted plaintext.
 // The padding format is: [content] [0x80] [0x00...] padded to 80-byte blocks.
 func stripPadding(data []byte) []byte {
-	for i := len(data) - 1; i >= 0; i-- {
-		if data[i] == 0x80 {
+	for i, d := range slices.Backward(data) {
+		if d == 0x80 {
 			return data[:i]
 		}
-		if data[i] != 0x00 {
+		if d != 0x00 {
 			break
 		}
 	}

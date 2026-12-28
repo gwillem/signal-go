@@ -24,7 +24,7 @@ func TestStickerManifestAndSync(t *testing.T) {
 	if _, err = stickerLink(uri + "0"); err == nil {
 		t.Fatal("accepted invalid key")
 	}
-	pack.Manifest, err = pb.Marshal(&proto.Pack{Title: pb.String("sample"), Stickers: []*proto.Pack_Sticker{{Id: pb.Uint32(0)}}})
+	pack.Manifest, err = pb.Marshal(&proto.Pack{Title: new("sample"), Stickers: []*proto.Pack_Sticker{{Id: pb.Uint32(0)}}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	client "github.com/gwillem/signal-go"
 	"github.com/gwillem/signal-go/internal/proto"
-	pb "google.golang.org/protobuf/proto"
 )
 
 // Signal indexes body ranges in UTF-16 code units, as in Java String.
@@ -33,7 +32,7 @@ func bodyRanges(text string, p options, prefix string, resolve func(string) (str
 			if e1 != nil || e2 != nil || length == 0 || !boundary(start) || !boundary(start+length) {
 				return nil, fmt.Errorf("invalid UTF-16 range for --%s%s", prefix, kind)
 			}
-			r := &proto.BodyRange{Start: pb.Uint32(uint32(start)), Length: pb.Uint32(uint32(length))}
+			r := &proto.BodyRange{Start: new(uint32(start)), Length: new(uint32(length))}
 			if kind == "mention" {
 				id, err := resolve(parts[2])
 				if err != nil {

@@ -111,7 +111,7 @@ func (s *Service) AddDevice(ctx context.Context, link string) error {
 	msg := &proto.ProvisionMessage{
 		AciIdentityKeyPublic: acct.ACIIdentityKeyPublic, AciIdentityKeyPrivate: acct.ACIIdentityKeyPrivate,
 		PniIdentityKeyPublic: acct.PNIIdentityKeyPublic, PniIdentityKeyPrivate: acct.PNIIdentityKeyPrivate,
-		Aci: pb.String(aci.String()), Pni: pb.String(pni.String()), AciBinary: aci[:], PniBinary: pni[:],
+		Aci: new(aci.String()), Pni: new(pni.String()), AciBinary: aci[:], PniBinary: pni[:],
 		Number: &acct.Number, ProvisioningCode: &code.VerificationCode, ProfileKey: acct.ProfileKey,
 		ReadReceipts: cfg.ReadReceipts, ProvisioningVersion: pb.Uint32(uint32(proto.ProvisioningVersion_CURRENT)),
 		MasterKey: acct.MasterKey, AccountEntropyPool: &acct.AccountEntropyPool, MediaRootBackupKey: acct.MediaRootBackupKey,

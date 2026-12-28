@@ -84,7 +84,7 @@ func (s *Service) SendContent(ctx context.Context, target string, group bool, co
 		if target == s.localACI && !notifySelf {
 			sent := sentTranscript(msg, timestamp)
 			sent.DestinationServiceId = &target
-			sent.UnidentifiedStatus = []*proto.SyncMessage_Sent_UnidentifiedDeliveryStatus{{DestinationServiceId: &target, Unidentified: pb.Bool(false)}}
+			sent.UnidentifiedStatus = []*proto.SyncMessage_Sent_UnidentifiedDeliveryStatus{{DestinationServiceId: &target, Unidentified: new(false)}}
 			msg = &proto.Content{SyncMessage: &proto.SyncMessage{Sent: sent}}
 		}
 	}
@@ -143,7 +143,7 @@ func (snd *Sender) syncDirect(ctx context.Context, target string, content *proto
 		return err
 	}
 	dest := id[:]
-	status := &proto.SyncMessage_Sent_UnidentifiedDeliveryStatus{Unidentified: pb.Bool(false)}
+	status := &proto.SyncMessage_Sent_UnidentifiedDeliveryStatus{Unidentified: new(false)}
 	if strings.HasPrefix(target, "PNI:") {
 		dest = append([]byte{1}, dest...)
 		addr, err := libsignal.NewAddress(target, 1)

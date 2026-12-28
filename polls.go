@@ -3,6 +3,7 @@ package signal
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/gwillem/signal-go/internal/proto"
 	pb "google.golang.org/protobuf/proto"
@@ -24,10 +25,8 @@ func (c *Client) SendPoll(ctx context.Context, target string, group bool, poll P
 	if poll.Question == "" || len(poll.Options) < 2 || len(poll.Options) > 10 {
 		return errors.New("poll needs a question and 2 to 10 options")
 	}
-	for _, o := range poll.Options {
-		if o == "" {
-			return errors.New("poll option is empty")
-		}
+	if slices.Contains(poll.Options, "") {
+		return errors.New("poll option is empty")
 	}
 	return c.SendContent(ctx, target, group, pollContent(poll), timestamp, false, false)
 }

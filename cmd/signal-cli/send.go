@@ -49,7 +49,7 @@ func makeContent(cmd string, p options, resolve func(string) (string, error)) (*
 			return nil, errors.New("message required")
 		}
 		if p.has("message") {
-			dm.Body = pb.String(p.get("message"))
+			dm.Body = new(p.get("message"))
 		}
 		ranges, err := bodyRanges(dm.GetBody(), p, "", resolve)
 		if err != nil {
@@ -79,7 +79,7 @@ func makeContent(cmd string, p options, resolve func(string) (string, error)) (*
 			if err != nil {
 				return nil, err
 			}
-			dm.Quote = &proto.DataMessage_Quote{BodyRanges: quoted, Id: &ts, AuthorAciBinary: aci, Text: pb.String(p.get("quote-message"))}
+			dm.Quote = &proto.DataMessage_Quote{BodyRanges: quoted, Id: &ts, AuthorAciBinary: aci, Text: new(p.get("quote-message"))}
 		}
 		if p.has("quote-group-id") {
 			group, err := base64.StdEncoding.DecodeString(p.get("quote-group-id"))
@@ -103,7 +103,7 @@ func makeContent(cmd string, p options, resolve func(string) (string, error)) (*
 			if p.get("preview-url") == "" || p.get("preview-title") == "" {
 				return nil, errors.New("preview URL and title required")
 			}
-			dm.Preview = []*proto.Preview{{Url: pb.String(p.get("preview-url")), Title: pb.String(p.get("preview-title")), Description: pb.String(p.get("preview-description"))}}
+			dm.Preview = []*proto.Preview{{Url: new(p.get("preview-url")), Title: new(p.get("preview-title")), Description: new(p.get("preview-description"))}}
 		}
 	case "sendTyping":
 		action := proto.TypingMessage_STARTED
@@ -154,7 +154,7 @@ func makeContent(cmd string, p options, resolve func(string) (string, error)) (*
 				return nil, errors.New("emoji required")
 			}
 			dm.RequiredProtocolVersion = pb.Uint32(uint32(proto.DataMessage_REACTIONS))
-			dm.Reaction = &proto.DataMessage_Reaction{TargetAuthorAciBinary: aci, TargetSentTimestamp: &target, Emoji: pb.String(p.get("emoji")), Remove: pb.Bool(p.yes("remove"))}
+			dm.Reaction = &proto.DataMessage_Reaction{TargetAuthorAciBinary: aci, TargetSentTimestamp: &target, Emoji: new(p.get("emoji")), Remove: new(p.yes("remove"))}
 		case "sendPinMessage":
 			d, err := p.integer("pin-duration", -1)
 			if err != nil || d < -1 || d == 0 || d > math.MaxUint32 {
@@ -177,7 +177,7 @@ func makeContent(cmd string, p options, resolve func(string) (string, error)) (*
 			return nil, errors.New("poll needs a question and 2–10 options")
 		}
 		dm.RequiredProtocolVersion = pb.Uint32(uint32(proto.DataMessage_POLLS))
-		dm.PollCreate = &proto.DataMessage_PollCreate{Question: pb.String(p.get("question")), AllowMultiple: pb.Bool(!p.yes("no-multi")), Options: p["option"]}
+		dm.PollCreate = &proto.DataMessage_PollCreate{Question: new(p.get("question")), AllowMultiple: new(!p.yes("no-multi")), Options: p["option"]}
 	case "sendPollVote", "sendPollTerminate":
 		ts, err := positive(p.get("poll-timestamp"))
 		if err != nil {
@@ -195,7 +195,7 @@ func makeContent(cmd string, p options, resolve func(string) (string, error)) (*
 		if err != nil || n > math.MaxUint32 {
 			return nil, errors.New("invalid vote count")
 		}
-		vote := &proto.DataMessage_PollVote{TargetAuthorAciBinary: aci, TargetSentTimestamp: &ts, VoteCount: pb.Uint32(uint32(n))}
+		vote := &proto.DataMessage_PollVote{TargetAuthorAciBinary: aci, TargetSentTimestamp: &ts, VoteCount: new(uint32(n))}
 		for _, v := range p["option"] {
 			i, err := strconv.ParseUint(v, 10, 32)
 			if err != nil || i >= 10 {
@@ -210,7 +210,7 @@ func makeContent(cmd string, p options, resolve func(string) (string, error)) (*
 			return nil, errors.New("expected base64 receipt")
 		}
 		tx := &proto.DataMessage_Payment_Notification_MobileCoin_{MobileCoin: &proto.DataMessage_Payment_Notification_MobileCoin{Receipt: receipt}}
-		dm.Payment = &proto.DataMessage_Payment{Item: &proto.DataMessage_Payment_Notification_{Notification: &proto.DataMessage_Payment_Notification{Transaction: tx, Note: pb.String(p.get("note"))}}}
+		dm.Payment = &proto.DataMessage_Payment{Item: &proto.DataMessage_Payment_Notification_{Notification: &proto.DataMessage_Payment_Notification{Transaction: tx, Note: new(p.get("note"))}}}
 		dm.RequiredProtocolVersion = pb.Uint32(uint32(proto.DataMessage_PAYMENTS))
 	case "sendMessageRequestResponse":
 		kind := proto.SyncMessage_MessageRequestResponse_ACCEPT

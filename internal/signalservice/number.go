@@ -90,7 +90,7 @@ func (r *changeNumberRequest) deviceChange(id int, pair *libsignal.IdentityKeyPa
 		reg = generateRegistrationID()
 	}
 	r.RegistrationIDs[id] = reg
-	change := &proto.SyncMessage_PniChangeNumber{NewE164: &r.Number, RegistrationId: pb.Uint32(uint32(reg))}
+	change := &proto.SyncMessage_PniChangeNumber{NewE164: &r.Number, RegistrationId: new(uint32(reg))}
 	change.IdentityKeyPair, err = pair.Serialize()
 	if err != nil {
 		return nil, err
