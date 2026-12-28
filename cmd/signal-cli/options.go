@@ -102,7 +102,7 @@ type option struct {
 
 func schema(spec string) map[string]option {
 	out := map[string]option{}
-	for _, f := range strings.Fields(spec) {
+	for f := range strings.FieldsSeq(spec) {
 		kind := byte('=')
 		if strings.ContainsRune("?+*", rune(f[len(f)-1])) {
 			kind = f[len(f)-1]

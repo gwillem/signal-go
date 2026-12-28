@@ -322,7 +322,7 @@ func (s *Service) JoinGroup(ctx context.Context, link string) (GroupResult, erro
 // and new membership. Removed members still need the removal notification.
 func (s *Service) notifyGroup(ctx context.Context, g *store.Group, before []string, change []byte) (GroupResult, error) {
 	res := GroupResult{ID: g.GroupID, Timestamp: uint64(time.Now().UnixMilli())}
-	dm := &proto.DataMessage{GroupV2: &proto.GroupContextV2{MasterKey: g.MasterKey, Revision: pb.Uint32(uint32(g.Revision)), GroupChange: change}}
+	dm := &proto.DataMessage{GroupV2: &proto.GroupContextV2{MasterKey: g.MasterKey, Revision: new(uint32(g.Revision)), GroupChange: change}}
 	content := &proto.Content{DataMessage: dm}
 	prepareData(dm, res.Timestamp, nil)
 	raw, err := pb.Marshal(content)

@@ -136,7 +136,7 @@ func TestPrimarySyncReplies(t *testing.T) {
 	}
 	defer st.Close()
 	s := Service{store: st, localDeviceID: 1, localACI: "self"}
-	if err := st.UpdateConfiguration(store.Configuration{ReadReceipts: pb.Bool(true)}); err != nil {
+	if err := st.UpdateConfiguration(store.Configuration{ReadReceipts: new(true)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SaveStickerPack(store.StickerPack{ID: make([]byte, 16), Key: make([]byte, 32), Installed: true}); err != nil {

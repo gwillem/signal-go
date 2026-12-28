@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/gwillem/signal-go/internal/proto"
 	"github.com/gwillem/signal-go/internal/store"
-	pb "google.golang.org/protobuf/proto"
 )
 
 func TestStoryAudience(t *testing.T) {
@@ -20,7 +19,7 @@ func TestStoryAudience(t *testing.T) {
 	if !slices.Equal(ids, []string{a}) {
 		t.Fatal(ids)
 	}
-	sent := &proto.SyncMessage_Sent{StoryMessage: &proto.StoryMessage{AllowsReplies: pb.Bool(false)}}
+	sent := &proto.SyncMessage_Sent{StoryMessage: &proto.StoryMessage{AllowsReplies: new(false)}}
 	setStoryRecipients(sent, ids, uuid.Nil.String())
 	if len(sent.StoryMessageRecipients) != 1 || sent.StoryMessageRecipients[0].GetIsAllowedToReply() || sent.StoryMessageRecipients[0].GetDestinationServiceId() != a {
 		t.Fatal("incorrect story manifest")

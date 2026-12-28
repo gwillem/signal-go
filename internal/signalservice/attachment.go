@@ -14,7 +14,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/gwillem/signal-go/internal/proto"
 	"github.com/gwillem/signal-go/internal/signalcrypto"
-	pb "google.golang.org/protobuf/proto"
 )
 
 // downloadAttachment downloads and decrypts an attachment from Signal's CDN.
@@ -121,7 +120,7 @@ func (s *Service) UploadAttachment(ctx context.Context, data []byte, name, media
 	}
 	id := uuid.New()
 	return &proto.AttachmentPointer{
-		AttachmentIdentifier: &proto.AttachmentPointer_CdnKey{CdnKey: form.Key}, CdnNumber: &form.CDN, Key: key, Digest: digest, Size: pb.Uint32(uint32(len(data))), ContentType: &mediaType, FileName: &name, ClientUuid: id[:], UploadTimestamp: pb.Uint64(uint64(time.Now().UnixMilli())),
+		AttachmentIdentifier: &proto.AttachmentPointer_CdnKey{CdnKey: form.Key}, CdnNumber: &form.CDN, Key: key, Digest: digest, Size: new(uint32(len(data))), ContentType: &mediaType, FileName: &name, ClientUuid: id[:], UploadTimestamp: new(uint64(time.Now().UnixMilli())),
 	}, nil
 }
 

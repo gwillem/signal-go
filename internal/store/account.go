@@ -13,6 +13,8 @@ import (
 type Account struct {
 	Username           string `json:"username,omitempty"`
 	UsernameLink       string `json:"usernameLink,omitempty"`
+	ACISignedPreKeyID  uint32 `json:"aciSignedPreKeyId,omitempty"`
+	ACIKyberPreKeyID   uint32 `json:"aciKyberPreKeyId,omitempty"`
 	PNISignedPreKeyID  uint32 `json:"pniSignedPreKeyId,omitempty"`
 	PNIKyberPreKeyID   uint32 `json:"pniKyberPreKeyId,omitempty"`
 	AccountEntropyPool string `json:"accountEntropyPool,omitempty"`

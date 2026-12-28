@@ -31,18 +31,12 @@ func (cmd *safetyNumberCommand) Execute(args []string) error {
 func formatSafetyNumber(sn string) string {
 	var lines []string
 	for i := 0; i < len(sn); i += 20 {
-		end := i + 20
-		if end > len(sn) {
-			end = len(sn)
-		}
+		end := min(i+20, len(sn))
 		// Split into groups of 5
 		line := sn[i:end]
 		var groups []string
 		for j := 0; j < len(line); j += 5 {
-			gend := j + 5
-			if gend > len(line) {
-				gend = len(line)
-			}
+			gend := min(j+5, len(line))
 			groups = append(groups, line[j:gend])
 		}
 		lines = append(lines, strings.Join(groups, " "))

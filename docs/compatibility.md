@@ -3,7 +3,8 @@
 The comparison target is the [v0.14.11 command reference](https://github.com/AsamK/signal-cli/blob/v0.14.11/man/signal-cli.1.adoc)
 and [JSON-RPC reference](https://github.com/AsamK/signal-cli/blob/v0.14.11/man/signal-cli-jsonrpc.5.adoc).
 The Go program runs independently. It cannot open Java accounts. Re-link each
-device using a new Go data directory. The old sgnl tool remains available.
+device using a new Go data directory. Library users can take over a Java
+account with `ImportSignalCLI`, see [architecture](architecture.md). The old sgnl tool remains available.
 
 ## Command inventory
 

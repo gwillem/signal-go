@@ -82,7 +82,7 @@ func paddedNullMessage() (*proto.NullMessage, error) {
 	}
 	padding := make([]byte, n.Int64()+1)
 	rand.Read(padding)
-	body, err := pb.Marshal(&proto.DataMessage{Body: pb.String(base64.StdEncoding.EncodeToString(padding))})
+	body, err := pb.Marshal(&proto.DataMessage{Body: new(base64.StdEncoding.EncodeToString(padding))})
 	if err != nil {
 		return nil, err
 	}

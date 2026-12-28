@@ -2,6 +2,7 @@ package libsignal
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 	"time"
 )
@@ -97,8 +98,8 @@ func TestOutOfOrderDecryption(t *testing.T) {
 	}
 
 	// Bob decrypts in reverse order
-	for i := len(ciphertexts) - 1; i >= 0; i-- {
-		signalMsg, err := DeserializeSignalMessage(ciphertexts[i])
+	for i, ciphertext := range slices.Backward(ciphertexts) {
+		signalMsg, err := DeserializeSignalMessage(ciphertext)
 		if err != nil {
 			t.Fatalf("DeserializeSignalMessage[%d]: %v", i, err)
 		}

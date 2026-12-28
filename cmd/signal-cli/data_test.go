@@ -21,8 +21,8 @@ func TestEventMetadata(t *testing.T) {
 	dm := &proto.DataMessage{
 		ProfileKey: secret, Flags: pb.Uint32(uint32(proto.DataMessage_EXPIRATION_TIMER_UPDATE)),
 		PinMessage: &proto.DataMessage_PinMessage{TargetAuthorAciBinary: id[:], TargetSentTimestamp: pb.Uint64(5)},
-		Preview:    []*proto.Preview{{Title: pb.String("sample"), Image: &proto.AttachmentPointer{Key: secret}}},
-		Contact:    []*proto.DataMessage_Contact{{Name: &proto.DataMessage_Contact_Name{GivenName: pb.String("Test")}, Avatar: &proto.DataMessage_Contact_Avatar{Avatar: &proto.AttachmentPointer{Key: secret}}}},
+		Preview:    []*proto.Preview{{Title: new("sample"), Image: &proto.AttachmentPointer{Key: secret}}},
+		Contact:    []*proto.DataMessage_Contact{{Name: &proto.DataMessage_Contact_Name{GivenName: new("Test")}, Avatar: &proto.DataMessage_Contact_Avatar{Avatar: &proto.AttachmentPointer{Key: secret}}}},
 	}
 	msg := client.Message{Timestamp: time.UnixMilli(17), UnidentifiedSender: true, ServerReceivedTimestamp: 18, ServerDeliveredTimestamp: 19, Data: dm}
 	event := envelope(c, msg)

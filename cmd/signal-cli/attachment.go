@@ -17,7 +17,6 @@ import (
 	client "github.com/gwillem/signal-go"
 	"github.com/gwillem/signal-go/internal/proto"
 	"github.com/gwillem/signal-go/internal/signalservice"
-	pb "google.golang.org/protobuf/proto"
 )
 
 func attachmentInput(value string) ([]byte, string, string, error) {
@@ -126,12 +125,12 @@ func attach(ctx context.Context, c *client.Client, msg *proto.Content, p options
 			file.BlurHash = &hash
 		}
 		if p.yes("voice-note") {
-			file.Flags = pb.Uint32(file.GetFlags() | uint32(proto.AttachmentPointer_VOICE_MESSAGE))
+			file.Flags = new(file.GetFlags() | uint32(proto.AttachmentPointer_VOICE_MESSAGE))
 		}
 		dm.Attachments = append(dm.Attachments, file)
-		dm.RequiredProtocolVersion = pb.Uint32(max(dm.GetRequiredProtocolVersion(), uint32(proto.DataMessage_CDN_SELECTOR_ATTACHMENTS)))
+		dm.RequiredProtocolVersion = new(max(dm.GetRequiredProtocolVersion(), uint32(proto.DataMessage_CDN_SELECTOR_ATTACHMENTS)))
 		if p.yes("view-once") {
-			dm.IsViewOnce = pb.Bool(true)
+			dm.IsViewOnce = new(true)
 		}
 	}
 	return nil

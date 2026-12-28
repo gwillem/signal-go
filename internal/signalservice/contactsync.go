@@ -108,7 +108,7 @@ func contactStream(rows []store.Contact) ([]byte, error) {
 			cd.ExpireTimerVersion = &row.ExpireVersion
 		}
 		if len(row.Avatar) > 0 {
-			cd.Avatar = &proto.ContactDetails_Avatar{ContentType: pb.String(http.DetectContentType(row.Avatar)), Length: pb.Uint32(uint32(len(row.Avatar)))}
+			cd.Avatar = &proto.ContactDetails_Avatar{ContentType: new(http.DetectContentType(row.Avatar)), Length: new(uint32(len(row.Avatar)))}
 		}
 		if row.Number != "" {
 			cd.Number = &row.Number
@@ -143,5 +143,5 @@ func (s *Service) SendContacts(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.sendSync(ctx, &proto.SyncMessage{Contacts: &proto.SyncMessage_Contacts{Blob: ptr, Complete: pb.Bool(true)}})
+	return s.sendSync(ctx, &proto.SyncMessage{Contacts: &proto.SyncMessage_Contacts{Blob: ptr, Complete: new(true)}})
 }

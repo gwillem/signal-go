@@ -8,6 +8,7 @@ import (
 	"iter"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -103,7 +104,8 @@ func (s *Service) ReceiveMessages(ctx context.Context) iter.Seq2[Message, error]
 		defer conn.Close()
 		logf(s.logger, "connected, waiting for messages")
 
-		r := &Receiver{staging: s.staging(), ignoreAvatars: s.ignoreAvatars,
+		r := &Receiver{
+			staging: s.staging(), ignoreAvatars: s.ignoreAvatars,
 			applyNumberChange: s.applyNumberChange, replyToSync: s.replyToSync,
 			dataStore:   s.store,
 			cryptoStore: s.store,
@@ -875,58 +877,49 @@ func (r *Receiver) populateContactInfo(ctx context.Context, msg *Message) {
 	}
 }
 
-// fetchAndCacheProfileName fetches a user's profile from the server, decrypts the name,
-// and caches it in the contact store. Returns the name or empty string on failure.
+// fetchAndCacheProfileName is fetchProfileName for callers that can do without
+// a name. It logs errors and returns an empty string on failure.
 func (r *Receiver) fetchAndCacheProfileName(ctx context.Context, aci string, profileKey []byte) string {
-	logf(r.logger, "fetching profile for %s", aci)
+	name, err := r.fetchProfileName(ctx, aci, profileKey)
+	if err != nil {
+		logf(r.logger, "failed to fetch profile name for %s: %v", aci, err)
+	}
+	return name
+}
 
-	// Fetch profile from server
+// fetchProfileName fetches a user's profile from the server, decrypts the name
+// and caches it in the contact store. The name is empty if the profile has none.
+func (r *Receiver) fetchProfileName(ctx context.Context, aci string, profileKey []byte) (string, error) {
+	logf(r.logger, "fetching profile for %s", aci)
 	profile, err := r.getProfile(ctx, aci, profileKey)
 	if err != nil {
-		logf(r.logger, "failed to fetch profile for %s: %v", aci, err)
-		return ""
+		return "", err
 	}
-
-	// Decrypt name
 	if profile.Name == "" {
-		logf(r.logger, "profile for %s has no name field", aci)
-		return ""
+		return "", nil
 	}
-
 	cipher, err := signalcrypto.NewProfileCipher(profileKey)
 	if err != nil {
-		logf(r.logger, "failed to create profile cipher: %v", err)
-		return ""
+		return "", fmt.Errorf("create profile cipher: %w", err)
 	}
-
 	nameBytes, err := base64.StdEncoding.DecodeString(profile.Name)
 	if err != nil {
-		logf(r.logger, "failed to decode profile name: %v", err)
-		return ""
+		return "", fmt.Errorf("decode profile name: %w", err)
 	}
-
 	name, err := cipher.DecryptString(nameBytes)
 	if err != nil {
-		logf(r.logger, "failed to decrypt profile name: %v", err)
-		return ""
+		return "", fmt.Errorf("decrypt profile name: %w", err)
 	}
-
 	if name == "" {
-		return ""
+		return "", nil
 	}
-
-	logf(r.logger, "fetched profile name")
-
-	// Cache the name in contact store
-	contact, _ := r.dataStore.GetContactByACI(aci)
-	if contact != nil {
+	if contact, _ := r.dataStore.GetContactByACI(aci); contact != nil {
 		contact.Name = name
 		if err := r.dataStore.SaveContact(contact); err != nil {
 			logf(r.logger, "failed to cache profile name: %v", err)
 		}
 	}
-
-	return name
+	return name, nil
 }
 
 // saveContactProfileKey stores or updates a contact's profile key.
@@ -1063,11 +1056,11 @@ func logf(logger *log.Logger, format string, args ...any) {
 // stripPadding removes Signal transport padding from decrypted plaintext.
 // The padding format is: [content] [0x80] [0x00...] padded to 80-byte blocks.
 func stripPadding(data []byte) []byte {
-	for i := len(data) - 1; i >= 0; i-- {
-		if data[i] == 0x80 {
+	for i, d := range slices.Backward(data) {
+		if d == 0x80 {
 			return data[:i]
 		}
-		if data[i] != 0x00 {
+		if d != 0x00 {
 			break
 		}
 	}

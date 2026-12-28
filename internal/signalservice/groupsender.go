@@ -150,7 +150,7 @@ func (gs *GroupSender) sendGroupContent(ctx context.Context, groupID string, con
 	}
 	if dm != nil {
 		if dm.ExpireTimer == nil {
-			dm.ExpireTimer = pb.Uint32(group.Expiration)
+			dm.ExpireTimer = new(group.Expiration)
 		}
 		prepareData(dm, timestamp, acct.ProfileKey)
 		dm.GroupV2 = groupContext

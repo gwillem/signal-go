@@ -52,7 +52,7 @@ func TestSenderKeyRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts := uint64(time.Now().UnixMilli())
-	msg := &proto.Content{DataMessage: &proto.DataMessage{Timestamp: &ts, Body: pb.String("original"), GroupV2: &proto.GroupContextV2{MasterKey: g.MasterKey}}}
+	msg := &proto.Content{DataMessage: &proto.DataMessage{Timestamp: &ts, Body: new("original"), GroupV2: &proto.GroupContextV2{MasterKey: g.MasterKey}}}
 	raw, err := pb.Marshal(msg)
 	if err != nil {
 		t.Fatal(err)

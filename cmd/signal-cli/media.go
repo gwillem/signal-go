@@ -15,7 +15,6 @@ import (
 
 	client "github.com/gwillem/signal-go"
 	"github.com/gwillem/signal-go/internal/proto"
-	pb "google.golang.org/protobuf/proto"
 )
 
 func imageSize(data []byte, dimension string) (uint32, uint32, error) {
@@ -97,7 +96,7 @@ func attachPreviews(ctx context.Context, c *client.Client, dm *proto.DataMessage
 		dm.Quote.Attachments = append(dm.Quote.Attachments, item)
 	}
 	if p.has("preview-image") || p.has("quote-attachment") {
-		dm.RequiredProtocolVersion = pb.Uint32(max(dm.GetRequiredProtocolVersion(), uint32(proto.DataMessage_CDN_SELECTOR_ATTACHMENTS)))
+		dm.RequiredProtocolVersion = new(max(dm.GetRequiredProtocolVersion(), uint32(proto.DataMessage_CDN_SELECTOR_ATTACHMENTS)))
 	}
 	return nil
 }
