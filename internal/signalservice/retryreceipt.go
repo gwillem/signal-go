@@ -29,20 +29,15 @@ func (snd *Sender) sendRetryReceipt(ctx context.Context,
 	}
 	defer dem.Destroy()
 
-	demBytes, err := dem.Serialize()
+	// The session may be broken, so the content must not depend on it.
+	plaintext, err := libsignal.NewPlaintextContentFromDecryptionError(dem)
 	if err != nil {
-		return fmt.Errorf("retry receipt: serialize DEM: %w", err)
+		return fmt.Errorf("retry receipt: %w", err)
 	}
-
-	content := &proto.Content{
-		DecryptionErrorMessage: demBytes,
-	}
-	contentBytes, err := pb.Marshal(content)
-	if err != nil {
-		return fmt.Errorf("retry receipt: marshal content: %w", err)
-	}
-
-	return snd.sendEncryptedMessage(ctx, senderACI, contentBytes)
+	defer plaintext.Destroy()
+	sender := *snd
+	sender.plaintext, sender.implicit, sender.nonUrgent, sender.remember = plaintext, true, true, nil
+	return sender.sendWithSealedFallback(ctx, senderACI, nil, uint64(time.Now().UnixMilli()))
 }
 
 // resetSession is called only after a matching session was archived.
@@ -222,7 +217,7 @@ func (snd *Sender) encryptForDevices(ctx context.Context, recipient string, cont
 			return nil, fmt.Errorf("send: create address for device %d: %w", deviceID, err)
 		}
 
-		session, err := snd.cryptoStore.LoadSession(addr)
+		session, err := loadSendSession(snd.cryptoStore, addr)
 		if err != nil {
 			addr.Destroy()
 			return nil, fmt.Errorf("send: load session for device %d: %w", deviceID, err)
@@ -275,7 +270,7 @@ func (snd *Sender) encryptForDevices(ctx context.Context, recipient string, cont
 			registrationID = int(regID)
 		}
 
-		ciphertext, err := libsignal.Encrypt(paddedContent, addr, local, snd.cryptoStore, identityStore, now)
+		ciphertext, err := snd.encrypt(paddedContent, addr, local, identityStore, now)
 		addr.Destroy()
 		if err != nil {
 			return nil, fmt.Errorf("send: encrypt for device %d: %w", deviceID, err)

@@ -292,3 +292,9 @@
 
 - Added ImportSignalCLI, SendPoll, TerminatePoll and ProfileName to the public API for a bot that runs as the primary device. RefreshPreKeys now uses the key IDs of imported accounts.
 - Checked the poll limits in Android EnvelopeContentValidator and DataMessageProcessor: 2 to 10 options, 100 graphemes per option, 200 per question and an explicit allowMultiple. Both accept polls in direct chats.
+
+## 2026-12-28 · Keep archived sessions
+
+- A live test lost readable messages after a session reset. ArchiveSession, EndSessions and ArchiveMatchingSession deleted the whole session record, so late pre-key messages asked for a one-time key that was already used. They now archive the current state in the record, as signal-android does. Sending checks for a usable sender chain, because a record can now hold only archived states.
+- Retry receipts were encrypted with a new session since 8378007, a workaround for registration ID 0. They are plaintext content again, as in signal-android SendRetryReceiptJob, now with the registration IDs of the sender path.
+- Live check with signal-cli: deleted a session, received an undecryptable message, sent the plaintext retry receipt. signal-cli started a new session and later group messages decrypted.

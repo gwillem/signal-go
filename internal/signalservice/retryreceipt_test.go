@@ -2,6 +2,7 @@ package signalservice
 
 import (
 	"context"
+	"encoding/base64"
 	"path/filepath"
 	"testing"
 	"time"
@@ -94,12 +95,31 @@ func TestSendRetryReceipt(t *testing.T) {
 	if len(receivedMsg.Messages) != 1 {
 		t.Fatalf("messages: got %d", len(receivedMsg.Messages))
 	}
-	// Message is now sent encrypted (PREKEY_BUNDLE for first message).
-	if receivedMsg.Messages[0].Type != proto.Envelope_PREKEY_BUNDLE {
-		t.Errorf("type: got %d, want %d", receivedMsg.Messages[0].Type, proto.Envelope_PREKEY_BUNDLE)
+	// The peer must be able to read it without a working session.
+	msg := receivedMsg.Messages[0]
+	if msg.Type != proto.Envelope_PLAINTEXT_CONTENT || msg.DestinationRegistrationID == 0 {
+		t.Errorf("type %v, registration ID %d", msg.Type, msg.DestinationRegistrationID)
 	}
-	if receivedMsg.Messages[0].Content == "" {
-		t.Error("content should not be empty")
+	raw, err := base64.StdEncoding.DecodeString(msg.Content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pc, err := libsignal.DeserializePlaintextContent(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Destroy()
+	body, err := pc.Body()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dem, err := libsignal.ExtractDecryptionErrorFromContent(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dem.Destroy()
+	if ts, err := dem.Timestamp(); err != nil || ts != timestamp {
+		t.Fatal("timestamp", ts, err)
 	}
 }
 
@@ -245,5 +265,4 @@ func TestHandleRetryReceipt(t *testing.T) {
 	if err := svc.handleRetryReceipt(t.Context(), "requester-aci", 1, now, other); err != nil || len(sent) != 2 {
 		t.Fatal("resent delivered message", err)
 	}
-
 }

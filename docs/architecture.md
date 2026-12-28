@@ -112,7 +112,8 @@ The CLI keeps eligible undelivered content for up to one day. A sender-key
 retry clears the affected sharing marker and checks the original device and
 current group membership. The individual resend includes the sender-key
 distribution. A direct retry may archive a session only when libsignal
-confirms the current ratchet key. See [retention and opt-out](compatibility.md).
+confirms the current ratchet key. Archived sessions stay in the record to
+decrypt late messages, and the next send establishes a new session. See [retention and opt-out](compatibility.md).
 
 #### Group membership discovery
 

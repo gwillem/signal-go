@@ -638,19 +638,22 @@ func TestArchiveSession(t *testing.T) {
 	}
 	loaded.Destroy()
 
-	// Archive (delete) the session.
+	// Archive the session.
 	if err := s.ArchiveSession("bob-uuid", 1); err != nil {
 		t.Fatal(err)
 	}
 
-	// Verify session is gone.
+	// Verify the session can no longer send.
 	loaded, err = s.LoadSession(addr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded != nil {
-		loaded.Destroy()
-		t.Fatal("expected nil session after archive")
+	if loaded == nil {
+		t.Fatal("archive deleted the session")
+	}
+	defer loaded.Destroy()
+	if usable, err := loaded.HasUsableSenderChain(time.Now()); err != nil || usable {
+		t.Fatal("archived session can still send", err)
 	}
 
 	// Archiving non-existent session should not error.

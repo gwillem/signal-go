@@ -323,7 +323,7 @@ func (gs *GroupSender) sendGroupContent(ctx context.Context, groupID string, con
 // ensureSession loads or establishes a session for the given address.
 // Returns the session and a cleanup function. The caller must call cleanup when done.
 func (gs *GroupSender) ensureSession(ctx context.Context, addr *libsignal.Address, recipient string, deviceID int) (*libsignal.SessionRecord, error) {
-	session, err := gs.cryptoStore.LoadSession(addr)
+	session, err := loadSendSession(gs.cryptoStore, addr)
 	if err != nil {
 		return nil, fmt.Errorf("load session for %s.%d: %w", recipient, deviceID, err)
 	}
@@ -355,7 +355,7 @@ func (gs *GroupSender) ensureSession(ctx context.Context, addr *libsignal.Addres
 	bundle.Destroy()
 
 	// Reload session after establishing.
-	session, err = gs.cryptoStore.LoadSession(addr)
+	session, err = loadSendSession(gs.cryptoStore, addr)
 	if err != nil || session == nil {
 		return nil, fmt.Errorf("session not established for %s.%d", recipient, deviceID)
 	}
